@@ -17,6 +17,7 @@ import {
 import {useAts} from '../../context/AtsContext';
 import {AnySectionId} from '../../types/ats';
 import {PageHeader, StatusText, statusTone} from '../shared/UIPrimitives';
+import {TeamDiceCreditOverviewCard} from '../recruitment/DiceCreditWidgets';
 
 export function RecManagerDashboard() {
   const {
@@ -330,6 +331,9 @@ export function RecManagerDashboard() {
           </div>
         )}
       </div>
+
+      {/* Department Dice Credit Usage (Read-Only unless Admin grants permission) */}
+      <TeamDiceCreditOverviewCard title="Recruitment Team Dice Credit Usage" />
     </div>
   );
 }

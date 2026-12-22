@@ -18,6 +18,8 @@ import {
   ResumeParserPage,
   SubmissionsPage,
 } from './components/recruitment/RecruitmentCorePages';
+import {MyJobsAssignmentHub} from './components/recruitment/MyJobsAssignmentHub';
+import {RecruiterMyJobsPage} from './components/recruitment/RecruiterMyJobsPage';
 import {
   CalendarPage,
   EmailMessagesPage,
@@ -67,11 +69,12 @@ import {
   AdminAuditLogsPage,
   AdminBackupPage,
   AdminNotificationsPage,
-  AdminSecuritySettingsPage,
   AdminSessionsPage,
   AdminSystemConfigPage,
-  AdminUserAccessPage,
 } from './components/admin/AdminSecuritySuite';
+import {SecuritySettingsSuitePage} from './components/admin/SecuritySuiteHub';
+import {UserAccessManagementPage} from './components/admin/UserAccessHub';
+import {DiceCreditManagementPage} from './components/admin/DiceCreditManagement';
 import {ClientPocWorkspace} from './components/clients/ClientPocWorkspace';
 import {RecManagerDashboard} from './components/recmanager/RecManagerDashboard';
 import {MyTeamWorkspace} from './components/recmanager/MyTeamWorkspace';
@@ -93,6 +96,7 @@ import {SalesSectionId} from './types/ats';
 
 function WorkspaceRouter() {
   const {currentUser, activeSection} = useAts();
+  const [showLegacyJobs, setShowLegacyJobs] = React.useState(false);
 
   if (!currentUser) {
     return (
@@ -154,9 +158,79 @@ function WorkspaceRouter() {
       case 'adm-approvals':
         return <AdminApprovalsPage />;
       case 'adm-security':
-        return <AdminSecuritySettingsPage />;
+      case 'adm-sec-dashboard':
+        return <SecuritySettingsSuitePage initialTab="dashboard" />;
+      case 'adm-sec-user-access':
+        return <SecuritySettingsSuitePage initialTab="user-access" />;
+      case 'adm-sec-roles':
+        return <SecuritySettingsSuitePage initialTab="roles" />;
+      case 'adm-sec-auth':
+        return <SecuritySettingsSuitePage initialTab="auth" />;
+      case 'adm-sec-password':
+        return <SecuritySettingsSuitePage initialTab="password" />;
+      case 'adm-sec-mfa':
+        return <SecuritySettingsSuitePage initialTab="mfa" />;
+      case 'adm-sec-ip':
+        return <SecuritySettingsSuitePage initialTab="ip" />;
+      case 'adm-sec-devices':
+        return <SecuritySettingsSuitePage initialTab="devices" />;
+      case 'adm-sec-sessions':
+        return <SecuritySettingsSuitePage initialTab="sessions" />;
+      case 'adm-sec-login-history':
+        return <SecuritySettingsSuitePage initialTab="login-history" />;
+      case 'adm-sec-failed-logins':
+        return <SecuritySettingsSuitePage initialTab="failed-logins" />;
+      case 'adm-sec-lockout':
+        return <SecuritySettingsSuitePage initialTab="lockout" />;
+      case 'adm-sec-data-access':
+        return <SecuritySettingsSuitePage initialTab="data-access" />;
+      case 'adm-sec-exports':
+        return <SecuritySettingsSuitePage initialTab="exports" />;
+      case 'adm-sec-api':
+        return <SecuritySettingsSuitePage initialTab="api" />;
+      case 'adm-sec-alerts':
+        return <SecuritySettingsSuitePage initialTab="alerts" />;
+      case 'adm-sec-audit':
+        return <SecuritySettingsSuitePage initialTab="audit" />;
+      case 'adm-sec-backup':
+        return <SecuritySettingsSuitePage initialTab="backup" />;
+      case 'adm-sec-config':
+        return <SecuritySettingsSuitePage initialTab="config" />;
       case 'adm-user-access':
-        return <AdminUserAccessPage />;
+      case 'adm-uam-dashboard':
+        return <UserAccessManagementPage initialTab="dashboard" />;
+      case 'adm-uam-users':
+        return <UserAccessManagementPage initialTab="users" />;
+      case 'adm-uam-add-user':
+        return <UserAccessManagementPage initialTab="add-user" />;
+      case 'adm-uam-assign-role':
+        return <UserAccessManagementPage initialTab="assign-role" />;
+      case 'adm-uam-dept-access':
+        return <UserAccessManagementPage initialTab="dept-access" />;
+      case 'adm-uam-module-perms':
+        return <UserAccessManagementPage initialTab="module-perms" />;
+      case 'adm-uam-page-perms':
+        return <UserAccessManagementPage initialTab="page-perms" />;
+      case 'adm-uam-login-access':
+        return <UserAccessManagementPage initialTab="login-access" />;
+      case 'adm-uam-ip':
+        return <UserAccessManagementPage initialTab="ip" />;
+      case 'adm-uam-devices':
+        return <UserAccessManagementPage initialTab="devices" />;
+      case 'adm-uam-sessions':
+        return <UserAccessManagementPage initialTab="sessions" />;
+      case 'adm-uam-requests':
+        return <UserAccessManagementPage initialTab="requests" />;
+      case 'adm-uam-approvals':
+        return <UserAccessManagementPage initialTab="approvals" />;
+      case 'adm-uam-suspended':
+        return <UserAccessManagementPage initialTab="suspended" />;
+      case 'adm-uam-inactive':
+        return <UserAccessManagementPage initialTab="inactive" />;
+      case 'adm-uam-history':
+        return <UserAccessManagementPage initialTab="history" />;
+      case 'adm-uam-reports':
+        return <UserAccessManagementPage initialTab="reports" />;
       case 'adm-audit-logs':
         return <AdminAuditLogsPage />;
       case 'adm-sessions':
@@ -167,6 +241,18 @@ function WorkspaceRouter() {
         return <AdminSystemConfigPage />;
       case 'adm-backup':
         return <AdminBackupPage />;
+      case 'adm-dice-credits':
+        return <DiceCreditManagementPage initialTab="overview" />;
+      case 'adm-dice-assign':
+        return <DiceCreditManagementPage initialTab="assign" />;
+      case 'adm-dice-details':
+        return <DiceCreditManagementPage initialTab="details" />;
+      case 'adm-dice-usage':
+        return <DiceCreditManagementPage initialTab="usage" />;
+      case 'adm-dice-transactions':
+        return <DiceCreditManagementPage initialTab="transactions" />;
+      case 'adm-dice-settings':
+        return <DiceCreditManagementPage initialTab="settings" />;
       case 'home':
         return currentUser.id === 'super-admin' ? (
           <SuperAdminOverviewPage />
@@ -182,6 +268,45 @@ function WorkspaceRouter() {
           <RoleDashboardView user={currentUser} />
         );
       case 'my-requirements':
+        if (showLegacyJobs) {
+          return (
+            <div className="space-y-4">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowLegacyJobs(false)}
+                  className="px-3 py-1.5 text-xs font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+                >
+                  Back to Job Assignment Workflow
+                </button>
+              </div>
+              <MyRequirementsPage />
+            </div>
+          );
+        }
+        if (currentUser.id === 'recruiter') {
+          return <RecruiterMyJobsPage />;
+        }
+        if (currentUser.id === 'team-lead') {
+          return (
+            <MyJobsAssignmentHub
+              mode="team-lead"
+              onOpenLegacyList={() => setShowLegacyJobs(true)}
+            />
+          );
+        }
+        if (
+          currentUser.id === 'rec-manager' ||
+          currentUser.id === 'admin' ||
+          currentUser.id === 'super-admin'
+        ) {
+          return (
+            <MyJobsAssignmentHub
+              mode="manager"
+              onOpenLegacyList={() => setShowLegacyJobs(true)}
+            />
+          );
+        }
         return <MyRequirementsPage />;
       case 'my-candidates':
         return <MyCandidatesPage />;

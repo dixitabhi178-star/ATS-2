@@ -9,7 +9,10 @@ import {
   Building2,
   Calendar,
   CheckSquare,
+  ChevronDown,
+  ChevronRight,
   Clock,
+  Coins,
   Database,
   DollarSign,
   Download,
@@ -46,6 +49,7 @@ import {
 import {AnySectionId, JobBoardKey} from '../../types/ats';
 import {JOB_BOARDS} from '../../data/roles';
 import {useAts} from '../../context/AtsContext';
+import {getAvailableCredits} from '../../utils/diceCredits';
 import {Avatar} from '../shared/UIPrimitives';
 
 interface NavDef {
@@ -100,13 +104,62 @@ export const ADMIN_NAV_ITEMS: NavDef[] = [
   {id: 'adm-finance', label: 'Finance & Revenue', icon: DollarSign},
   {id: 'adm-reports', label: 'Reports & Analytics', icon: BarChart3},
   {id: 'adm-approvals', label: 'Approval Management', icon: CheckSquare},
-  {id: 'adm-security', label: 'Security Settings', icon: ShieldCheck},
-  {id: 'adm-user-access', label: 'User Access Management', icon: UserCog},
   {id: 'adm-audit-logs', label: 'Audit Logs', icon: FileText},
   {id: 'adm-sessions', label: 'Login & Session Mgmt', icon: Activity},
   {id: 'adm-notifications', label: 'Notification Management', icon: Bell},
   {id: 'adm-config', label: 'System Configuration', icon: Settings},
   {id: 'adm-backup', label: 'Backup & Recovery', icon: Database},
+];
+
+export const DICE_CREDIT_SUBNAV: NavDef[] = [
+  {id: 'adm-dice-credits', label: 'Credit Overview', icon: Coins},
+  {id: 'adm-dice-assign', label: 'Assign Credits', icon: Plus},
+  {id: 'adm-dice-details', label: 'Recruiter Credit Details', icon: Users},
+  {id: 'adm-dice-usage', label: 'Credit Usage History', icon: History},
+  {id: 'adm-dice-transactions', label: 'Credit Transactions', icon: FileText},
+  {id: 'adm-dice-settings', label: 'Credit Settings', icon: Settings},
+];
+
+export const SECURITY_SETTINGS_SUBNAV: NavDef[] = [
+  {id: 'adm-sec-dashboard', label: 'Security Dashboard', icon: ShieldCheck},
+  {id: 'adm-sec-user-access', label: 'User Access Control', icon: Users},
+  {id: 'adm-sec-roles', label: 'Role & Permission Mgmt', icon: UserCog},
+  {id: 'adm-sec-auth', label: 'Login & Authentication', icon: Lock},
+  {id: 'adm-sec-password', label: 'Password Policy', icon: Lock},
+  {id: 'adm-sec-mfa', label: 'Multi-Factor Auth (MFA)', icon: Shield},
+  {id: 'adm-sec-ip', label: 'IP Address Restrictions', icon: Shield},
+  {id: 'adm-sec-devices', label: 'Device Management', icon: Activity},
+  {id: 'adm-sec-sessions', label: 'Session Management', icon: Activity},
+  {id: 'adm-sec-login-history', label: 'Login History', icon: History},
+  {id: 'adm-sec-failed-logins', label: 'Failed Login Attempts', icon: UserX},
+  {id: 'adm-sec-lockout', label: 'Account Lockout Policy', icon: RefreshCw},
+  {id: 'adm-sec-data-access', label: 'Data Access Control', icon: Layers},
+  {id: 'adm-sec-exports', label: 'Download & Export Controls', icon: Download},
+  {id: 'adm-sec-api', label: 'API Security', icon: GitBranch},
+  {id: 'adm-sec-alerts', label: 'Security Alerts', icon: Bell},
+  {id: 'adm-sec-audit', label: 'Audit Logs', icon: FileText},
+  {id: 'adm-sec-backup', label: 'Backup & Recovery', icon: Database},
+  {id: 'adm-sec-config', label: 'Security Configuration', icon: Settings},
+];
+
+export const UAM_SUBNAV: NavDef[] = [
+  {id: 'adm-uam-dashboard', label: 'User Access Dashboard', icon: ShieldCheck},
+  {id: 'adm-uam-users', label: 'All Users', icon: Users},
+  {id: 'adm-uam-add-user', label: 'Add New User', icon: UserPlus},
+  {id: 'adm-uam-assign-role', label: 'Assign User Role', icon: UserCog},
+  {id: 'adm-uam-dept-access', label: 'Department Access', icon: Building2},
+  {id: 'adm-uam-module-perms', label: 'Module Permissions', icon: Layers},
+  {id: 'adm-uam-page-perms', label: 'Page & Action Permissions', icon: Settings},
+  {id: 'adm-uam-login-access', label: 'User Login Access', icon: Lock},
+  {id: 'adm-uam-ip', label: 'IP Address Restrictions', icon: Shield},
+  {id: 'adm-uam-devices', label: 'Device Management', icon: Activity},
+  {id: 'adm-uam-sessions', label: 'Active Sessions', icon: Activity},
+  {id: 'adm-uam-requests', label: 'User Access Requests', icon: Send},
+  {id: 'adm-uam-approvals', label: 'Pending Approvals', icon: CheckSquare},
+  {id: 'adm-uam-suspended', label: 'Suspended Users', icon: Lock},
+  {id: 'adm-uam-inactive', label: 'Inactive Users', icon: UserX},
+  {id: 'adm-uam-history', label: 'Access History', icon: History},
+  {id: 'adm-uam-reports', label: 'User Access Reports', icon: BarChart3},
 ];
 
 export function AppShell({children}: {children: React.ReactNode}) {
@@ -122,10 +175,22 @@ export function AppShell({children}: {children: React.ReactNode}) {
     searchHistory,
     boardCredits,
     platformSettings,
+    getCurrentRecruiterCreditAccount,
     notify,
   } = useAts();
 
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [diceMenuOpen, setDiceMenuOpen] = useState(true);
+  const isDiceSectionActive = DICE_CREDIT_SUBNAV.some((item) => item.id === activeSection);
+  const [securityMenuOpen, setSecurityMenuOpen] = useState(false);
+  const isSecuritySectionActive =
+    activeSection === 'adm-security' ||
+    SECURITY_SETTINGS_SUBNAV.some((item) => item.id === activeSection);
+  const [uamMenuOpen, setUamMenuOpen] = useState(false);
+  const isUamSectionActive =
+    activeSection === 'adm-user-access' ||
+    UAM_SUBNAV.some((item) => item.id === activeSection);
+  const activeDiceAccount = getCurrentRecruiterCreditAccount();
 
   // Automatic idle session timeout honoring Admin Security Settings
   useEffect(() => {
@@ -286,13 +351,21 @@ export function AppShell({children}: {children: React.ReactNode}) {
   const currentCredits = boardCredits[activeBoardKey];
 
   const allLabels = new Map<string, string>();
-  [...SUPER_ADMIN_NAV_ITEMS, ...ADMIN_NAV_ITEMS, ...recruitmentItems, ...SALES_NAV_ITEMS].forEach(
-    (n) => allLabels.set(n.id, n.label)
-  );
+  [
+    ...SUPER_ADMIN_NAV_ITEMS,
+    ...ADMIN_NAV_ITEMS,
+    ...DICE_CREDIT_SUBNAV,
+    ...SECURITY_SETTINGS_SUBNAV,
+    ...UAM_SUBNAV,
+    ...recruitmentItems,
+    ...SALES_NAV_ITEMS,
+  ].forEach((n) => allLabels.set(n.id, n.label));
   JOB_BOARDS.forEach((b) => allLabels.set(b.section, `${b.label} Search`));
   allLabels.set('shortlisted', 'Shortlisted');
   allLabels.set('download-history', 'Download History');
   allLabels.set('search-history', 'Search History');
+  allLabels.set('adm-security', 'Security Dashboard');
+  allLabels.set('adm-user-access', 'User Access Dashboard');
 
   const activeLabel = allLabels.get(activeSection) || 'Dashboard';
 
@@ -404,6 +477,150 @@ export function AppShell({children}: {children: React.ReactNode}) {
                 </button>
               );
             })}
+            {isAdmin && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDiceMenuOpen((o) => !o)}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] transition-colors whitespace-nowrap ${
+                    isDiceSectionActive
+                      ? 'bg-blue-500/15 text-blue-200 font-semibold'
+                      : 'text-slate-300/85 hover:bg-slate-800/80 hover:text-white font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Coins
+                      className={`w-4 h-4 shrink-0 ${
+                        isDiceSectionActive ? 'text-blue-400' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="truncate">Dice Credit Management</span>
+                  </span>
+                  {diceMenuOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                  )}
+                </button>
+                {diceMenuOpen && (
+                  <div className="mt-0.5 ml-4 pl-3 border-l border-slate-700/70 space-y-0.5">
+                    {DICE_CREDIT_SUBNAV.map((sub) => {
+                      const subActive = activeSection === sub.id;
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => handleNav(sub.id)}
+                          className={`w-full text-left flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[12px] transition-colors whitespace-nowrap ${
+                            subActive
+                              ? 'bg-blue-500/20 text-blue-100 font-semibold'
+                              : 'text-slate-400 hover:text-white hover:bg-slate-800/70 font-medium'
+                          }`}
+                        >
+                          <span className="truncate">{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+            {isAdmin && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setSecurityMenuOpen((o) => !o)}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] transition-colors whitespace-nowrap ${
+                    isSecuritySectionActive
+                      ? 'bg-blue-500/15 text-blue-200 font-semibold'
+                      : 'text-slate-300/85 hover:bg-slate-800/80 hover:text-white font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <ShieldCheck
+                      className={`w-4 h-4 shrink-0 ${
+                        isSecuritySectionActive ? 'text-blue-400' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="truncate">Security Settings</span>
+                  </span>
+                  {securityMenuOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                  )}
+                </button>
+                {securityMenuOpen && (
+                  <div className="mt-0.5 ml-4 pl-3 border-l border-slate-700/70 space-y-0.5">
+                    {SECURITY_SETTINGS_SUBNAV.map((sub) => {
+                      const subActive = activeSection === sub.id;
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => handleNav(sub.id)}
+                          className={`w-full text-left flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[12px] transition-colors whitespace-nowrap ${
+                            subActive
+                              ? 'bg-blue-500/20 text-blue-100 font-semibold'
+                              : 'text-slate-400 hover:text-white hover:bg-slate-800/70 font-medium'
+                          }`}
+                        >
+                          <span className="truncate">{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+            {isAdmin && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => setUamMenuOpen((o) => !o)}
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] transition-colors whitespace-nowrap ${
+                    isUamSectionActive
+                      ? 'bg-blue-500/15 text-blue-200 font-semibold'
+                      : 'text-slate-300/85 hover:bg-slate-800/80 hover:text-white font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <UserCog
+                      className={`w-4 h-4 shrink-0 ${
+                        isUamSectionActive ? 'text-blue-400' : 'text-slate-400'
+                      }`}
+                    />
+                    <span className="truncate">User Access Management</span>
+                  </span>
+                  {uamMenuOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                  )}
+                </button>
+                {uamMenuOpen && (
+                  <div className="mt-0.5 ml-4 pl-3 border-l border-slate-700/70 space-y-0.5">
+                    {UAM_SUBNAV.map((sub) => {
+                      const subActive = activeSection === sub.id;
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => handleNav(sub.id)}
+                          className={`w-full text-left flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[12px] transition-colors whitespace-nowrap ${
+                            subActive
+                              ? 'bg-blue-500/20 text-blue-100 font-semibold'
+                              : 'text-slate-400 hover:text-white hover:bg-slate-800/70 font-medium'
+                          }`}
+                        >
+                          <span className="truncate">{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </nav>
         </div>
 
@@ -488,20 +705,52 @@ export function AppShell({children}: {children: React.ReactNode}) {
       <div className="border-t border-slate-800/90 bg-slate-900/90 p-3 space-y-2.5 shrink-0">
         {!isSales && !isSuperAdmin && !isAdmin && (
           <div className="bg-slate-800/70 border border-slate-700/70 rounded-lg p-3 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-300">
-                {currentCreditBoard.label} View Credits
-              </span>
-              <span className="font-mono font-semibold text-white tabular-nums">
-                {currentCredits} / 100
-              </span>
-            </div>
-            <div className="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-blue-500 rounded-full transition-all"
-                style={{width: `${Math.min(100, currentCredits)}%`}}
-              />
-            </div>
+            {activeBoardKey === 'dice' && activeDiceAccount ? (
+              <>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-slate-300">Dice Credits</span>
+                  <span className="font-mono font-semibold text-white tabular-nums">
+                    {getAvailableCredits(activeDiceAccount).toLocaleString()} / {activeDiceAccount.allocatedCredits.toLocaleString()}
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-500 rounded-full transition-all"
+                    style={{
+                      width: `${
+                        activeDiceAccount.allocatedCredits > 0
+                          ? Math.min(
+                              100,
+                              Math.round(
+                                (getAvailableCredits(activeDiceAccount) /
+                                  activeDiceAccount.allocatedCredits) *
+                                  100
+                              )
+                            )
+                          : 0
+                      }%`,
+                    }}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-slate-300">
+                    {currentCreditBoard.label} View Credits
+                  </span>
+                  <span className="font-mono font-semibold text-white tabular-nums">
+                    {currentCredits} / 100
+                  </span>
+                </div>
+                <div className="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-blue-500 rounded-full transition-all"
+                    style={{width: `${Math.min(100, currentCredits)}%`}}
+                  />
+                </div>
+              </>
+            )}
           </div>
         )}
 

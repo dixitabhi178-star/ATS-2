@@ -13,8 +13,15 @@ import {
   ClientContact,
   ClientPocSettings,
   CustomRole,
+  Department,
   DepartmentRecord,
   DesignationRecord,
+  DiceAllocationType,
+  DiceCreditAllocation,
+  DiceCreditSettings,
+  DiceCreditTransaction,
+  DiceCreditUsageEntry,
+  DiceUsageAction,
   DownloadHistoryEntry,
   EmailMessage,
   FollowUpRecord,
@@ -71,6 +78,61 @@ import {
   SEED_TRAINING,
 } from '../data/seedData';
 import {DICE_SEED_MAP, SEED_DICE_CANDIDATES} from '../data/diceCandidates';
+import {
+  DEFAULT_DICE_CREDIT_SETTINGS,
+  SEED_DICE_ALLOCATIONS,
+  SEED_DICE_TRANSACTIONS,
+  SEED_DICE_USAGE_HISTORY,
+} from '../data/diceCreditsDefaults';
+import {
+  canModifyDiceCredits,
+  endOfMonthIso,
+  findAllocationForCurrentUser,
+  formatDisplayDate,
+  getAvailableCredits,
+  isAllocationExpired,
+  makeCreditIdempotencyKey,
+  startOfMonthIso,
+} from '../utils/diceCredits';
+import {
+  ApiAccessLogEntry,
+  SecurityAlertRecord,
+  SecurityApiKeyRecord,
+  SecurityDeviceRecord,
+  SecurityRoleMatrixRow,
+  SecuritySuiteConfig,
+} from '../types/securitySuite';
+import {
+  DEFAULT_SECURITY_ROLE_MATRIX,
+  DEFAULT_SECURITY_SUITE_CONFIG,
+  SEED_API_ACCESS_LOGS,
+  SEED_SECURITY_ALERTS,
+  SEED_SECURITY_API_KEYS,
+  SEED_SECURITY_DEVICES,
+} from '../data/securitySuiteDefaults';
+import {
+  UamAccessHistoryEntry,
+  UamActionFlag,
+  UamDepartmentKey,
+  UamUserPermissionProfile,
+  UserAccessRequest,
+} from '../types/userAccess';
+import {
+  buildDefaultUamProfile,
+  SEED_ACCESS_HISTORY,
+  SEED_ACCESS_REQUESTS,
+} from '../data/userAccessDefaults';
+import {
+  JobAssignmentHistoryEntry,
+  JobAssignmentRecord,
+  JobAssignmentStatus,
+} from '../types/jobAssignmentWorkflow';
+import {
+  ROSTER_RECRUITERS,
+  ROSTER_TEAM_LEADS,
+  SEED_JOB_ASSIGNMENT_HISTORY,
+  SEED_JOB_ASSIGNMENTS,
+} from '../data/jobAssignmentDefaults';
 
 interface ToastItem {
   id: string;
@@ -122,6 +184,23 @@ interface PersistedState {
   teamAttendance: TeamAttendanceRecord[];
   teamMessages: TeamMessageRecord[];
   recruitmentSecurityPolicy: RecruitmentSecurityPolicy;
+  activeManagedEmail: string | null;
+  diceCreditAllocations: DiceCreditAllocation[];
+  diceCreditUsageHistory: DiceCreditUsageEntry[];
+  diceCreditTransactions: DiceCreditTransaction[];
+  diceCreditSettings: DiceCreditSettings;
+  diceProcessedDeductionKeys: string[];
+  securitySuiteConfig: SecuritySuiteConfig;
+  securityRoleMatrix: SecurityRoleMatrixRow[];
+  securityDevices: SecurityDeviceRecord[];
+  securityApiKeys: SecurityApiKeyRecord[];
+  securityAlerts: SecurityAlertRecord[];
+  apiAccessLogs: ApiAccessLogEntry[];
+  uamProfiles: Record<string, UamUserPermissionProfile>;
+  userAccessRequests: UserAccessRequest[];
+  uamAccessHistory: UamAccessHistoryEntry[];
+  jobAssignments: JobAssignmentRecord[];
+  jobAssignmentHistory: JobAssignmentHistoryEntry[];
 }
 
 const STORAGE_KEY = 'sages_ats_workspace_v6';
@@ -410,6 +489,25 @@ const initialState = (): PersistedState => ({
     allowedIps: '',
     autoRevokeOnExit: true,
   },
+  activeManagedEmail: null,
+  diceCreditAllocations: SEED_DICE_ALLOCATIONS,
+  diceCreditUsageHistory: SEED_DICE_USAGE_HISTORY,
+  diceCreditTransactions: SEED_DICE_TRANSACTIONS,
+  diceCreditSettings: DEFAULT_DICE_CREDIT_SETTINGS,
+  diceProcessedDeductionKeys: [
+    ...SEED_DICE_USAGE_HISTORY.map((u) => u.idempotencyKey),
+  ],
+  securitySuiteConfig: DEFAULT_SECURITY_SUITE_CONFIG,
+  securityRoleMatrix: DEFAULT_SECURITY_ROLE_MATRIX,
+  securityDevices: SEED_SECURITY_DEVICES,
+  securityApiKeys: SEED_SECURITY_API_KEYS,
+  securityAlerts: SEED_SECURITY_ALERTS,
+  apiAccessLogs: SEED_API_ACCESS_LOGS,
+  uamProfiles: {},
+  userAccessRequests: SEED_ACCESS_REQUESTS,
+  uamAccessHistory: SEED_ACCESS_HISTORY,
+  jobAssignments: SEED_JOB_ASSIGNMENTS,
+  jobAssignmentHistory: SEED_JOB_ASSIGNMENT_HISTORY,
 });
 
 interface AtsContextValue extends PersistedState {
@@ -555,6 +653,163 @@ interface AtsContextValue extends PersistedState {
   restoreBackupSnapshot: (jsonPayload: string) => {ok: boolean; error?: string};
   clearLoginHistory: () => void;
   resetDemoData: () => void;
+  // Dice Credit Management
+  getCurrentRecruiterCreditAccount: () => DiceCreditAllocation | null;
+  assignDiceCredits: (payload: {
+    recruiterId?: string;
+    recruiterName: string;
+    employeeId: string;
+    email?: string;
+    department: string;
+    teamLead: string;
+    allocatedCredits: number;
+    allocationType: DiceAllocationType;
+    validFrom: string;
+    validUntil: string;
+    remarks: string;
+    status: 'Active' | 'Inactive';
+  }) => boolean;
+  adjustDiceCredits: (
+    allocationId: string,
+    mode: 'increase' | 'reduce',
+    amount: number,
+    reason: string
+  ) => boolean;
+  resetMonthlyDiceCredits: (allocationId?: string) => boolean;
+  transferDiceCredits: (
+    fromId: string,
+    toId: string,
+    amount: number,
+    reason: string
+  ) => boolean;
+  extendDiceCreditValidity: (
+    allocationId: string,
+    newValidUntil: string,
+    reason: string
+  ) => boolean;
+  setDiceCreditStatus: (
+    allocationId: string,
+    status: 'Active' | 'Suspended' | 'Inactive',
+    reason?: string
+  ) => boolean;
+  refundDiceTransaction: (transactionId: string, reason?: string) => boolean;
+  updateDiceCreditSettings: (patch: Partial<DiceCreditSettings>) => boolean;
+  consumeDiceCredits: (
+    action: DiceUsageAction,
+    queryOrCandidate: string,
+    idempotencyKey: string,
+    overrideCost?: number
+  ) => {
+    ok: boolean;
+    blocked?: boolean;
+    duplicate?: boolean;
+    creditsDeducted: number;
+    balanceAfter?: number;
+    error?: string;
+  };
+  updateSecuritySuiteConfig: (patch: Partial<SecuritySuiteConfig>) => boolean;
+  toggleSecurityRolePermission: (
+    role: string,
+    flag: keyof Omit<SecurityRoleMatrixRow, 'role' | 'accessScope'>
+  ) => boolean;
+  updateDeviceTrustStatus: (
+    deviceId: string,
+    status: SecurityDeviceRecord['trustStatus']
+  ) => boolean;
+  revokeDeviceSessions: (deviceId: string) => boolean;
+  createSecurityApiKey: (
+    name: string,
+    scope: SecurityApiKeyRecord['scope'],
+    expiresInDays: number
+  ) => string | null;
+  revokeSecurityApiKey: (keyId: string) => boolean;
+  rotateSecurityApiKey: (keyId: string) => string | null;
+  updateSecurityAlertStatus: (
+    alertId: string,
+    status: SecurityAlertRecord['status']
+  ) => boolean;
+  addSecurityAlert: (
+    alert: Omit<SecurityAlertRecord, 'id' | 'timestamp' | 'status'>
+  ) => void;
+  revokeAllSessionsForUser: (email: string) => boolean;
+  terminateAllActiveSessions: () => boolean;
+  forcePasswordChangeForUser: (userId: string) => boolean;
+  suspendManagedUser: (userId: string) => boolean;
+  toggleUserLoginRestriction: (userId: string) => boolean;
+  getUamProfile: (user: ManagedUser) => UamUserPermissionProfile;
+  updateUamLoginAccess: (
+    userId: string,
+    patch: Partial<
+      Pick<
+        UamUserPermissionProfile,
+        'loginEnabled' | 'loginExpiryDate' | 'restrictByIp' | 'restrictUntrustedDevices'
+      >
+    >,
+    remarks?: string
+  ) => boolean;
+  assignUamUserRole: (
+    userId: string,
+    department: string,
+    designation: string,
+    newRole: string,
+    remarks?: string
+  ) => boolean;
+  setUamDepartmentAccess: (
+    userId: string,
+    dept: UamDepartmentKey,
+    allowed: boolean
+  ) => boolean;
+  setUamModulePermission: (
+    userId: string,
+    moduleKey: string,
+    allowed: boolean
+  ) => boolean;
+  setUamPageActionPermission: (
+    userId: string,
+    moduleKey: string,
+    flag: UamActionFlag,
+    allowed: boolean
+  ) => boolean;
+  submitUserAccessRequest: (
+    req: Omit<UserAccessRequest, 'id' | 'status' | 'requestedAt' | 'managerRemarks'>
+  ) => void;
+  reviewUserAccessRequest: (
+    requestId: string,
+    decision: 'ForwardToAdmin' | 'Approve' | 'Reject',
+    managerRemarks: string
+  ) => boolean;
+  terminateAndRevokeUser: (userId: string, remarks?: string) => boolean;
+  assignJobToTeamLead: (
+    jobId: string,
+    teamLeadId: string,
+    priority: 'High' | 'Medium' | 'Low',
+    targetDate: string,
+    instructions: string
+  ) => boolean;
+  assignJobToRecruiters: (payload: {
+    jobId: string;
+    teamLeadId: string;
+    recruiterIds: string[];
+    priority: 'High' | 'Medium' | 'Low';
+    targetSubmissions: number;
+    targetDate: string;
+    instructions: string;
+  }) => boolean;
+  reassignJobAssignment: (
+    assignmentId: string,
+    newTeamLeadId: string,
+    newRecruiterId: string,
+    reason: string
+  ) => boolean;
+  updateJobAssignmentProgress: (
+    assignmentId: string,
+    patch: {
+      status?: JobAssignmentStatus;
+      actualSubmissions?: number;
+      remarks?: string;
+      clarificationNote?: string;
+    }
+  ) => boolean;
 }
 
 const AtsContext = createContext<AtsContextValue | null>(null);
@@ -588,6 +843,60 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
           merged.designations = merged.designations.filter(
             (d: DesignationRecord) => !REMOVED_DESIGNATION_IDS.includes(d.id)
           );
+        }
+        if (!Array.isArray(merged.diceCreditAllocations) || merged.diceCreditAllocations.length === 0) {
+          merged.diceCreditAllocations = SEED_DICE_ALLOCATIONS;
+        }
+        if (!Array.isArray(merged.diceCreditUsageHistory)) {
+          merged.diceCreditUsageHistory = SEED_DICE_USAGE_HISTORY;
+        }
+        if (!Array.isArray(merged.diceCreditTransactions)) {
+          merged.diceCreditTransactions = SEED_DICE_TRANSACTIONS;
+        }
+        merged.diceCreditSettings = {
+          ...DEFAULT_DICE_CREDIT_SETTINGS,
+          ...(parsed.diceCreditSettings || {}),
+        };
+        if (!Array.isArray(merged.diceProcessedDeductionKeys)) {
+          merged.diceProcessedDeductionKeys = SEED_DICE_USAGE_HISTORY.map((u) => u.idempotencyKey);
+        }
+        merged.securitySuiteConfig = {
+          ...DEFAULT_SECURITY_SUITE_CONFIG,
+          ...(parsed.securitySuiteConfig || {}),
+          maxConcurrentSessionsPerRole: {
+            ...DEFAULT_SECURITY_SUITE_CONFIG.maxConcurrentSessionsPerRole,
+            ...(parsed.securitySuiteConfig?.maxConcurrentSessionsPerRole || {}),
+          },
+        };
+        if (!Array.isArray(merged.securityRoleMatrix) || merged.securityRoleMatrix.length === 0) {
+          merged.securityRoleMatrix = DEFAULT_SECURITY_ROLE_MATRIX;
+        }
+        if (!Array.isArray(merged.securityDevices)) {
+          merged.securityDevices = SEED_SECURITY_DEVICES;
+        }
+        if (!Array.isArray(merged.securityApiKeys)) {
+          merged.securityApiKeys = SEED_SECURITY_API_KEYS;
+        }
+        if (!Array.isArray(merged.securityAlerts)) {
+          merged.securityAlerts = SEED_SECURITY_ALERTS;
+        }
+        if (!Array.isArray(merged.apiAccessLogs)) {
+          merged.apiAccessLogs = SEED_API_ACCESS_LOGS;
+        }
+        if (!merged.uamProfiles || typeof merged.uamProfiles !== 'object') {
+          merged.uamProfiles = {};
+        }
+        if (!Array.isArray(merged.userAccessRequests)) {
+          merged.userAccessRequests = SEED_ACCESS_REQUESTS;
+        }
+        if (!Array.isArray(merged.uamAccessHistory)) {
+          merged.uamAccessHistory = SEED_ACCESS_HISTORY;
+        }
+        if (!Array.isArray(merged.jobAssignments)) {
+          merged.jobAssignments = SEED_JOB_ASSIGNMENTS;
+        }
+        if (!Array.isArray(merged.jobAssignmentHistory)) {
+          merged.jobAssignmentHistory = SEED_JOB_ASSIGNMENT_HISTORY;
         }
         return merged;
       }
@@ -709,17 +1018,30 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
     prev: PersistedState,
     module: string,
     action: AuditLogEntry['action'],
-    recordLabel: string
+    recordLabel: string,
+    meta?: {
+      previousValue?: string;
+      newValue?: string;
+      result?: 'Success' | 'Failed';
+      ipAddress?: string;
+    }
   ): AuditLogEntry[] => [
     {
       id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      userId: currentUser?.id || 'system',
       module,
       action,
       recordLabel,
       actor: currentUser?.name || 'System',
+      role: currentUser?.role || 'System',
+      previousValue: meta?.previousValue,
+      newValue: meta?.newValue,
+      ipAddress: meta?.ipAddress || '192.168.10.14',
+      device: clientDeviceLabel(),
+      result: meta?.result || 'Success',
       timestamp: `Today ${nowTime()}`,
     },
-    ...prev.auditLogs.slice(0, 59),
+    ...prev.auditLogs.slice(0, 149),
   ];
 
   const addAuditLog = (
@@ -795,6 +1117,7 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
     setState((prev) => ({
       ...prev,
       currentRoleId: target.id,
+      activeManagedEmail: null,
       activeSection:
         target.id === 'super-admin'
           ? 'sa-overview'
@@ -864,6 +1187,32 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
         return {
           ok: false,
           error: 'Access has been revoked following termination.',
+        };
+      }
+      if (managed.status === 'Suspended') {
+        setState((prev) => ({
+          ...prev,
+          loginHistory: [
+            makeLoginEntry(managed.email, managed.name, managed.role, 'Failed', 'Account suspended by admin'),
+            ...prev.loginHistory.slice(0, 99),
+          ],
+        }));
+        return {
+          ok: false,
+          error: 'This account is suspended. Contact your administrator.',
+        };
+      }
+      if (managed.loginRestricted) {
+        setState((prev) => ({
+          ...prev,
+          loginHistory: [
+            makeLoginEntry(managed.email, managed.name, managed.role, 'Suspicious', 'Login access restricted'),
+            ...prev.loginHistory.slice(0, 99),
+          ],
+        }));
+        return {
+          ok: false,
+          error: 'Login access is restricted for this account. Contact your administrator.',
         };
       }
       if (managed.status !== 'Active') {
@@ -965,6 +1314,7 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
             : u
         ),
         currentRoleId: mappedRoleId,
+        activeManagedEmail: managed.email,
         activeSection:
           mappedRoleId === 'super-admin'
             ? 'sa-overview'
@@ -1045,6 +1395,7 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
       return {
         ...prev,
         currentRoleId: null,
+        activeManagedEmail: null,
         activeSessions: prev.activeSessions.map((s) =>
           activeRole && s.userEmail.toLowerCase() === activeRole.email.toLowerCase()
             ? {...s, active: false}
@@ -3331,6 +3682,2092 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
     notify('Workspace data cleared', 'info');
   };
 
+  /* =====================================================================
+   * DICE CREDIT MANAGEMENT — RBAC, IDEMPOTENCY & AUDITABLE LEDGER
+   * ===================================================================== */
+  const stampDateTime = () => {
+    const d = new Date().toISOString().slice(0, 10);
+    return `${d} ${nowTime()}`;
+  };
+
+  const getCurrentRecruiterCreditAccount = (): DiceCreditAllocation | null =>
+    findAllocationForCurrentUser(
+      state.diceCreditAllocations,
+      currentUser,
+      state.activeManagedEmail
+    );
+
+  const ensureCreditAdminAccess = (actionName: string): boolean => {
+    if (canModifyDiceCredits(currentUser, state.diceCreditSettings)) return true;
+    notify(`Access denied: only authorized Admin users can ${actionName}.`, 'warning');
+    setState((prev) => ({
+      ...prev,
+      auditLogs: appendAudit(
+        prev,
+        'Dice Credit Management',
+        'Updated',
+        `BLOCKED unauthorized attempt by ${currentUser?.name || 'Unknown'} to ${actionName}`
+      ),
+    }));
+    return false;
+  };
+
+  const assignDiceCredits: AtsContextValue['assignDiceCredits'] = (payload) => {
+    if (!ensureCreditAdminAccess('assign Dice credits')) return false;
+    const amount = Math.max(0, Math.round(Number(payload.allocatedCredits) || 0));
+    const empId = payload.employeeId.trim().toUpperCase();
+    const recName = payload.recruiterName.trim();
+    if (!recName || !empId) {
+      notify('Please select a recruiter and verify Employee ID.', 'warning');
+      return false;
+    }
+    const stamp = stampDateTime();
+    setState((prev) => {
+      const existing = prev.diceCreditAllocations.find(
+        (a) =>
+          (payload.recruiterId && a.recruiterId === payload.recruiterId) ||
+          a.employeeId.toUpperCase() === empId
+      );
+      let nextAllocations: DiceCreditAllocation[];
+      let tx: DiceCreditTransaction;
+      const targetRecId =
+        existing?.recruiterId ||
+        payload.recruiterId ||
+        `rec-${empId.toLowerCase().replace(/[^a-z0-9]+/g, '')}`;
+
+      if (existing) {
+        const beforeAvail = getAvailableCredits(existing);
+        const updated: DiceCreditAllocation = {
+          ...existing,
+          recruiterName: recName,
+          employeeId: empId,
+          email: payload.email || existing.email,
+          department: payload.department || 'Recruitment',
+          teamLead: payload.teamLead || existing.teamLead,
+          allocatedCredits: amount,
+          usedCredits: Math.min(existing.usedCredits, amount),
+          allocationType: payload.allocationType,
+          validFrom: payload.validFrom,
+          validUntil: payload.validUntil,
+          remarks: payload.remarks,
+          status: payload.status,
+          updatedBy: currentUser?.name || 'Admin',
+          updatedAt: stamp,
+        };
+        const afterAvail = getAvailableCredits(updated);
+        nextAllocations = prev.diceCreditAllocations.map((a) =>
+          a.id === existing.id ? updated : a
+        );
+        tx = {
+          id: `dctx-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          recruiterId: targetRecId,
+          recruiterName: recName,
+          employeeId: empId,
+          type: 'Allocation',
+          credits: afterAvail - beforeAvail,
+          balanceBefore: beforeAvail,
+          balanceAfter: afterAvail,
+          reason:
+            payload.remarks ||
+            `${payload.allocationType} allocation updated to ${amount.toLocaleString()} credits (${formatDisplayDate(payload.validFrom)} – ${formatDisplayDate(payload.validUntil)})`,
+          performedBy: currentUser?.name || 'Admin',
+          timestamp: stamp,
+        };
+      } else {
+        const created: DiceCreditAllocation = {
+          id: `dca-${Date.now()}`,
+          recruiterId: targetRecId,
+          recruiterName: recName,
+          employeeId: empId,
+          email: payload.email,
+          department: payload.department || 'Recruitment',
+          teamLead: payload.teamLead || 'Unassigned',
+          allocatedCredits: amount,
+          usedCredits: 0,
+          allocationType: payload.allocationType,
+          validFrom: payload.validFrom,
+          validUntil: payload.validUntil,
+          remarks: payload.remarks,
+          status: payload.status,
+          updatedBy: currentUser?.name || 'Admin',
+          updatedAt: stamp,
+        };
+        nextAllocations = [created, ...prev.diceCreditAllocations];
+        tx = {
+          id: `dctx-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          recruiterId: targetRecId,
+          recruiterName: recName,
+          employeeId: empId,
+          type: 'Allocation',
+          credits: amount,
+          balanceBefore: 0,
+          balanceAfter: amount,
+          reason:
+            payload.remarks ||
+            `Assigned ${amount.toLocaleString()} ${payload.allocationType.toLowerCase()} credits`,
+          performedBy: currentUser?.name || 'Admin',
+          timestamp: stamp,
+        };
+      }
+
+      return {
+        ...prev,
+        diceCreditAllocations: nextAllocations,
+        diceCreditTransactions: [tx, ...prev.diceCreditTransactions],
+        notifications: appendNotification(
+          prev,
+          `Dice Credits Assigned — ${recName}`,
+          'Dice credits assigned successfully.',
+          'system',
+          'home'
+        ),
+        auditLogs: appendAudit(
+          prev,
+          'Dice Credit Management',
+          existing ? 'Updated' : 'Created',
+          `${recName} (${empId}) — ${amount.toLocaleString()} ${payload.allocationType} credits`
+        ),
+      };
+    });
+    notify('Dice credits assigned successfully.', 'success');
+    return true;
+  };
+
+  const adjustDiceCredits: AtsContextValue['adjustDiceCredits'] = (
+    allocationId,
+    mode,
+    amountRaw,
+    reason
+  ) => {
+    if (!ensureCreditAdminAccess(mode === 'increase' ? 'increase Dice credits' : 'reduce Dice credits')) {
+      return false;
+    }
+    const amount = Math.round(Number(amountRaw) || 0);
+    if (amount <= 0) {
+      notify('Enter a credit amount greater than 0.', 'warning');
+      return false;
+    }
+    const stamp = stampDateTime();
+    setState((prev) => {
+      const target = prev.diceCreditAllocations.find((a) => a.id === allocationId);
+      if (!target) return prev;
+      const beforeAvail = getAvailableCredits(target);
+      const nextAllocated =
+        mode === 'increase'
+          ? target.allocatedCredits + amount
+          : Math.max(target.usedCredits, target.allocatedCredits - amount);
+      const actualDelta = nextAllocated - target.allocatedCredits;
+      const afterAvail = Math.max(0, nextAllocated - target.usedCredits);
+      const updated: DiceCreditAllocation = {
+        ...target,
+        allocatedCredits: nextAllocated,
+        updatedBy: currentUser?.name || 'Admin',
+        updatedAt: stamp,
+      };
+      const tx: DiceCreditTransaction = {
+        id: `dctx-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        recruiterId: target.recruiterId,
+        recruiterName: target.recruiterName,
+        employeeId: target.employeeId,
+        type: mode === 'increase' ? 'Increase' : 'Reduction',
+        credits: actualDelta,
+        balanceBefore: beforeAvail,
+        balanceAfter: afterAvail,
+        reason:
+          reason.trim() ||
+          (mode === 'increase'
+            ? `Admin increased allocation by ${actualDelta.toLocaleString()} credits`
+            : `Admin reduced allocation by ${Math.abs(actualDelta).toLocaleString()} credits`),
+        performedBy: currentUser?.name || 'Admin',
+        timestamp: stamp,
+      };
+      const lowPct = prev.diceCreditSettings.lowCreditThresholdPercent || 20;
+      const isLow =
+        updated.allocatedCredits > 0 &&
+        (afterAvail / updated.allocatedCredits) * 100 <= lowPct;
+      return {
+        ...prev,
+        diceCreditAllocations: prev.diceCreditAllocations.map((a) =>
+          a.id === allocationId ? updated : a
+        ),
+        diceCreditTransactions: [tx, ...prev.diceCreditTransactions],
+        notifications: isLow
+          ? appendNotification(
+              prev,
+              `Low Dice Credits — ${target.recruiterName}`,
+              'Your Dice credits are running low.',
+              'system',
+              'home'
+            )
+          : prev.notifications,
+        auditLogs: appendAudit(
+          prev,
+          'Dice Credit Management',
+          'Updated',
+          `${mode === 'increase' ? 'Increased' : 'Reduced'} ${target.recruiterName} (${target.employeeId}) by ${Math.abs(actualDelta)} credits`
+        ),
+      };
+    });
+    notify(
+      mode === 'increase'
+        ? `Added ${amount.toLocaleString()} credits successfully.`
+        : `Reduced credits by up to ${amount.toLocaleString()}.`,
+      'success'
+    );
+    return true;
+  };
+
+  const resetMonthlyDiceCredits: AtsContextValue['resetMonthlyDiceCredits'] = (
+    allocationId
+  ) => {
+    if (!ensureCreditAdminAccess('reset monthly Dice credits')) return false;
+    const stamp = stampDateTime();
+    const newStart = startOfMonthIso();
+    const newEnd = endOfMonthIso();
+    setState((prev) => {
+      const targets = allocationId
+        ? prev.diceCreditAllocations.filter((a) => a.id === allocationId)
+        : prev.diceCreditAllocations;
+      if (!targets.length) return prev;
+      const targetIds = new Set(targets.map((t) => t.id));
+      const newTxs: DiceCreditTransaction[] = targets.map((t, i) => {
+        const beforeAvail = getAvailableCredits(t);
+        return {
+          id: `dctx-${Date.now()}-${i}`,
+          recruiterId: t.recruiterId,
+          recruiterName: t.recruiterName,
+          employeeId: t.employeeId,
+          type: 'Monthly Reset',
+          credits: t.allocatedCredits - beforeAvail,
+          balanceBefore: beforeAvail,
+          balanceAfter: t.allocatedCredits,
+          reason: `Monthly cycle renewed — ${t.allocatedCredits.toLocaleString()} credits available through ${formatDisplayDate(newEnd)}`,
+          performedBy: currentUser?.name || 'Admin',
+          timestamp: stamp,
+        };
+      });
+      return {
+        ...prev,
+        diceCreditAllocations: prev.diceCreditAllocations.map((a) =>
+          targetIds.has(a.id)
+            ? {
+                ...a,
+                usedCredits: 0,
+                validFrom: newStart,
+                validUntil: newEnd,
+                status: a.status === 'Expired' ? 'Active' : a.status,
+                updatedBy: currentUser?.name || 'Admin',
+                updatedAt: stamp,
+              }
+            : a
+        ),
+        diceCreditTransactions: [...newTxs, ...prev.diceCreditTransactions],
+        notifications: appendNotification(
+          prev,
+          allocationId
+            ? `Monthly Credits Renewed — ${targets[0].recruiterName}`
+            : `Monthly Credits Renewed (${targets.length} Recruiters)`,
+          'Your monthly Dice credits have been renewed.',
+          'system',
+          'home'
+        ),
+        auditLogs: appendAudit(
+          prev,
+          'Dice Credit Management',
+          'Updated',
+          allocationId
+            ? `Reset monthly credits for ${targets[0].recruiterName} (${targets[0].employeeId})`
+            : `Reset monthly credits for all ${targets.length} recruiters`
+        ),
+      };
+    });
+    notify('Your monthly Dice credits have been renewed.', 'success');
+    return true;
+  };
+
+  const transferDiceCredits: AtsContextValue['transferDiceCredits'] = (
+    fromId,
+    toId,
+    amountRaw,
+    reason
+  ) => {
+    if (!ensureCreditAdminAccess('transfer Dice credits')) return false;
+    const amount = Math.round(Number(amountRaw) || 0);
+    if (!fromId || !toId || fromId === toId) {
+      notify('Select two different recruiters for credit transfer.', 'warning');
+      return false;
+    }
+    if (amount <= 0) {
+      notify('Enter a transfer amount greater than 0.', 'warning');
+      return false;
+    }
+    const fromAlloc = state.diceCreditAllocations.find((a) => a.id === fromId);
+    const toAlloc = state.diceCreditAllocations.find((a) => a.id === toId);
+    if (!fromAlloc || !toAlloc) return false;
+    const fromAvail = getAvailableCredits(fromAlloc);
+    if (amount > fromAvail) {
+      notify(
+        `${fromAlloc.recruiterName} only has ${fromAvail.toLocaleString()} available credits to transfer.`,
+        'warning'
+      );
+      return false;
+    }
+    const stamp = stampDateTime();
+    setState((prev) => {
+      const f = prev.diceCreditAllocations.find((a) => a.id === fromId);
+      const t = prev.diceCreditAllocations.find((a) => a.id === toId);
+      if (!f || !t) return prev;
+      const fBefore = getAvailableCredits(f);
+      const tBefore = getAvailableCredits(t);
+      const fUpdated: DiceCreditAllocation = {
+        ...f,
+        allocatedCredits: Math.max(f.usedCredits, f.allocatedCredits - amount),
+        updatedBy: currentUser?.name || 'Admin',
+        updatedAt: stamp,
+      };
+      const tUpdated: DiceCreditAllocation = {
+        ...t,
+        allocatedCredits: t.allocatedCredits + amount,
+        updatedBy: currentUser?.name || 'Admin',
+        updatedAt: stamp,
+      };
+      const txOut: DiceCreditTransaction = {
+        id: `dctx-${Date.now()}-out`,
+        recruiterId: f.recruiterId,
+        recruiterName: f.recruiterName,
+        employeeId: f.employeeId,
+        type: 'Transfer Out',
+        credits: -amount,
+        balanceBefore: fBefore,
+        balanceAfter: getAvailableCredits(fUpdated),
+        reason: reason.trim() || `Transferred ${amount.toLocaleString()} credits to ${t.recruiterName} (${t.employeeId})`,
+        performedBy: currentUser?.name || 'Admin',
+        timestamp: stamp,
+      };
+      const txIn: DiceCreditTransaction = {
+        id: `dctx-${Date.now()}-in`,
+        recruiterId: t.recruiterId,
+        recruiterName: t.recruiterName,
+        employeeId: t.employeeId,
+        type: 'Transfer In',
+        credits: amount,
+        balanceBefore: tBefore,
+        balanceAfter: getAvailableCredits(tUpdated),
+        reason: reason.trim() || `Received ${amount.toLocaleString()} credits from ${f.recruiterName} (${f.employeeId})`,
+        performedBy: currentUser?.name || 'Admin',
+        timestamp: stamp,
+      };
+      return {
+        ...prev,
+        diceCreditAllocations: prev.diceCreditAllocations.map((a) =>
+          a.id === fromId ? fUpdated : a.id === toId ? tUpdated : a
+        ),
+        diceCreditTransactions: [txIn, txOut, ...prev.diceCreditTransactions],
+        notifications: appendNotification(
+          prev,
+          `Credits Transferred — ${amount.toLocaleString()} Credits`,
+          `${amount.toLocaleString()} Dice credits transferred from ${f.recruiterName} to ${t.recruiterName}.`,
+          'system',
+          'adm-dice-credits'
+        ),
+        auditLogs: appendAudit(
+          prev,
+          'Dice Credit Management',
+          'Updated',
+          `Transferred ${amount} credits: ${f.employeeId} → ${t.employeeId}`
+        ),
+      };
+    });
+    notify(`Transferred ${amount.toLocaleString()} credits successfully.`, 'success');
+    return true;
+  };
+
+  const extendDiceCreditValidity: AtsContextValue['extendDiceCreditValidity'] = (
+    allocationId,
+    newValidUntil,
+    reason
+  ) => {
+    if (!ensureCreditAdminAccess('extend Dice credit validity')) return false;
+    if (!newValidUntil) {
+      notify('Select a valid expiry date.', 'warning');
+      return false;
+    }
+    const stamp = stampDateTime();
+    setState((prev) => {
+      const target = prev.diceCreditAllocations.find((a) => a.id === allocationId);
+      if (!target) return prev;
+      const avail = getAvailableCredits(target);
+      const today = new Date().toISOString().slice(0, 10);
+      const nextStatus =
+        target.status === 'Expired' && newValidUntil >= today ? 'Active' : target.status;
+      const tx: DiceCreditTransaction = {
+        id: `dctx-${Date.now()}`,
+        recruiterId: target.recruiterId,
+        recruiterName: target.recruiterName,
+        employeeId: target.employeeId,
+        type: 'Validity Extension',
+        credits: 0,
+        balanceBefore: avail,
+        balanceAfter: avail,
+        reason:
+          reason.trim() ||
+          `Extended validity from ${formatDisplayDate(target.validUntil)} to ${formatDisplayDate(newValidUntil)}`,
+        performedBy: currentUser?.name || 'Admin',
+        timestamp: stamp,
+      };
+      return {
+        ...prev,
+        diceCreditAllocations: prev.diceCreditAllocations.map((a) =>
+          a.id === allocationId
+            ? {
+                ...a,
+                validUntil: newValidUntil,
+                status: nextStatus,
+                updatedBy: currentUser?.name || 'Admin',
+                updatedAt: stamp,
+              }
+            : a
+        ),
+        diceCreditTransactions: [tx, ...prev.diceCreditTransactions],
+        auditLogs: appendAudit(
+          prev,
+          'Dice Credit Management',
+          'Updated',
+          `Extended validity for ${target.recruiterName} (${target.employeeId}) to ${newValidUntil}`
+        ),
+      };
+    });
+    notify(`Credit validity extended to ${formatDisplayDate(newValidUntil)}.`, 'success');
+    return true;
+  };
+
+  const setDiceCreditStatus: AtsContextValue['setDiceCreditStatus'] = (
+    allocationId,
+    status,
+    reason
+  ) => {
+    if (!ensureCreditAdminAccess('update Dice credit status')) return false;
+    const stamp = stampDateTime();
+    setState((prev) => {
+      const target = prev.diceCreditAllocations.find((a) => a.id === allocationId);
+      if (!target) return prev;
+      const avail = getAvailableCredits(target);
+      const tx: DiceCreditTransaction = {
+        id: `dctx-${Date.now()}`,
+        recruiterId: target.recruiterId,
+        recruiterName: target.recruiterName,
+        employeeId: target.employeeId,
+        type: 'Status Change',
+        credits: 0,
+        balanceBefore: avail,
+        balanceAfter: avail,
+        reason: reason?.trim() || `Status changed from ${target.status} to ${status}`,
+        performedBy: currentUser?.name || 'Admin',
+        timestamp: stamp,
+      };
+      return {
+        ...prev,
+        diceCreditAllocations: prev.diceCreditAllocations.map((a) =>
+          a.id === allocationId
+            ? {...a, status, updatedBy: currentUser?.name || 'Admin', updatedAt: stamp}
+            : a
+        ),
+        diceCreditTransactions: [tx, ...prev.diceCreditTransactions],
+        auditLogs: appendAudit(
+          prev,
+          'Dice Credit Management',
+          'Status Changed',
+          `${target.recruiterName} (${target.employeeId}) → ${status}`
+        ),
+      };
+    });
+    notify(`Dice credit account marked as ${status}.`, status === 'Active' ? 'success' : 'warning');
+    return true;
+  };
+
+  const refundDiceTransaction: AtsContextValue['refundDiceTransaction'] = (
+    transactionId,
+    reason
+  ) => {
+    if (!ensureCreditAdminAccess('refund Dice credits')) return false;
+    const targetTx = state.diceCreditTransactions.find((t) => t.id === transactionId);
+    if (!targetTx || targetTx.type !== 'Usage Deduction' || targetTx.credits >= 0) {
+      notify('Only completed usage deductions can be refunded.', 'warning');
+      return false;
+    }
+    if (targetTx.refunded) {
+      notify('This transaction has already been refunded.', 'info');
+      return false;
+    }
+    const refundAmount = Math.abs(targetTx.credits);
+    const stamp = stampDateTime();
+    setState((prev) => {
+      const alloc = prev.diceCreditAllocations.find(
+        (a) => a.recruiterId === targetTx.recruiterId || a.employeeId === targetTx.employeeId
+      );
+      if (!alloc) return prev;
+      const beforeAvail = getAvailableCredits(alloc);
+      const nextUsed = Math.max(0, alloc.usedCredits - refundAmount);
+      const afterAvail = Math.max(0, alloc.allocatedCredits - nextUsed);
+      const refundTx: DiceCreditTransaction = {
+        id: `dctx-ref-${Date.now()}`,
+        recruiterId: alloc.recruiterId,
+        recruiterName: alloc.recruiterName,
+        employeeId: alloc.employeeId,
+        type: 'Refund',
+        credits: refundAmount,
+        balanceBefore: beforeAvail,
+        balanceAfter: afterAvail,
+        reason: reason?.trim() || `Refund of deduction ${targetTx.id} (${targetTx.reason})`,
+        performedBy: currentUser?.name || 'Admin',
+        idempotencyKey: makeCreditIdempotencyKey('refund', alloc.recruiterId, targetTx.id),
+        timestamp: stamp,
+      };
+      return {
+        ...prev,
+        diceCreditAllocations: prev.diceCreditAllocations.map((a) =>
+          a.id === alloc.id
+            ? {...a, usedCredits: nextUsed, updatedBy: currentUser?.name || 'Admin', updatedAt: stamp}
+            : a
+        ),
+        diceCreditTransactions: [
+          refundTx,
+          ...prev.diceCreditTransactions.map((t) =>
+            t.id === transactionId ? {...t, refunded: true} : t
+          ),
+        ],
+        diceCreditUsageHistory: prev.diceCreditUsageHistory.map((u) =>
+          targetTx.idempotencyKey && u.idempotencyKey === targetTx.idempotencyKey
+            ? {...u, status: 'Refunded'}
+            : u
+        ),
+        auditLogs: appendAudit(
+          prev,
+          'Dice Credit Management',
+          'Updated',
+          `Refunded ${refundAmount} credits to ${alloc.recruiterName} (${alloc.employeeId})`
+        ),
+      };
+    });
+    notify(`Refunded ${refundAmount} credit(s) successfully.`, 'success');
+    return true;
+  };
+
+  const updateDiceCreditSettings: AtsContextValue['updateDiceCreditSettings'] = (patch) => {
+    if (!ensureCreditAdminAccess('update Dice credit settings')) return false;
+    setState((prev) => ({
+      ...prev,
+      diceCreditSettings: {...prev.diceCreditSettings, ...patch},
+      auditLogs: appendAudit(
+        prev,
+        'Dice Credit Management',
+        'Updated',
+        'Updated authorized Dice billing rules & credit settings'
+      ),
+    }));
+    notify('Dice credit billing settings saved.', 'success');
+    return true;
+  };
+
+  const consumeDiceCredits: AtsContextValue['consumeDiceCredits'] = (
+    action,
+    queryOrCandidate,
+    idempotencyKey,
+    overrideCost
+  ) => {
+    const settings = state.diceCreditSettings;
+    const alloc = findAllocationForCurrentUser(
+      state.diceCreditAllocations,
+      currentUser,
+      state.activeManagedEmail
+    );
+
+    const ruleCost =
+      overrideCost !== undefined
+        ? Math.max(0, Math.round(overrideCost))
+        : action === 'Dice Search'
+        ? settings.searchCost
+        : action === 'Profile View'
+        ? settings.profileViewCost
+        : action === 'Resume Download'
+        ? settings.resumeDownloadCost
+        : settings.contactRevealCost;
+
+    // Non-recruiter accounts (e.g., Admin / Super Admin) still log activity if no personal allocation exists
+    if (!alloc) {
+      return {ok: true, creditsDeducted: 0};
+    }
+
+    // Idempotency guard: prevent duplicate credit deductions during API retries / repeat views
+    if (
+      settings.preventDuplicateDeductions &&
+      idempotencyKey &&
+      state.diceProcessedDeductionKeys.includes(idempotencyKey)
+    ) {
+      return {
+        ok: true,
+        duplicate: true,
+        creditsDeducted: 0,
+        balanceAfter: getAvailableCredits(alloc),
+      };
+    }
+
+    const expired = isAllocationExpired(alloc);
+    const available = getAvailableCredits(alloc);
+
+    if (settings.enforceCreditCheck) {
+      if (alloc.status === 'Suspended') {
+        const msg = 'Your Dice credits are suspended by Admin. Search actions are blocked.';
+        notify(msg, 'warning');
+        return {ok: false, blocked: true, creditsDeducted: 0, balanceAfter: available, error: msg};
+      }
+      if (alloc.status === 'Inactive') {
+        const msg = 'Your Dice credit allocation is inactive. Contact Admin.';
+        notify(msg, 'warning');
+        return {ok: false, blocked: true, creditsDeducted: 0, balanceAfter: available, error: msg};
+      }
+      if (expired) {
+        const msg = 'Your Dice credits have expired.';
+        notify(msg, 'warning');
+        pushNotification('Dice Credits Expired', msg, 'system', 'home');
+        return {ok: false, blocked: true, creditsDeducted: 0, balanceAfter: available, error: msg};
+      }
+      if (ruleCost > 0 && available < ruleCost) {
+        const msg = `Insufficient Dice credits (${available} remaining, ${ruleCost} required for ${action}).`;
+        notify(msg, 'warning');
+        return {ok: false, blocked: true, creditsDeducted: 0, balanceAfter: available, error: msg};
+      }
+    }
+
+    const stamp = stampDateTime();
+    const afterAvail = Math.max(0, available - ruleCost);
+    const nextUsed = alloc.usedCredits + ruleCost;
+    const usageEntry: DiceCreditUsageEntry = {
+      id: `dcu-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      recruiterId: alloc.recruiterId,
+      recruiterName: alloc.recruiterName,
+      employeeId: alloc.employeeId,
+      action,
+      queryOrCandidate,
+      creditsUsed: ruleCost,
+      balanceAfter: afterAvail,
+      idempotencyKey,
+      timestamp: stamp,
+      status: 'Completed',
+    };
+
+    const lowPct = settings.lowCreditThresholdPercent || 20;
+    const crossedLow =
+      ruleCost > 0 &&
+      alloc.allocatedCredits > 0 &&
+      (available / alloc.allocatedCredits) * 100 > lowPct &&
+      (afterAvail / alloc.allocatedCredits) * 100 <= lowPct;
+
+    setState((prev) => {
+      const txList =
+        ruleCost > 0
+          ? [
+              {
+                id: `dctx-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                recruiterId: alloc.recruiterId,
+                recruiterName: alloc.recruiterName,
+                employeeId: alloc.employeeId,
+                type: 'Usage Deduction' as const,
+                credits: -ruleCost,
+                balanceBefore: available,
+                balanceAfter: afterAvail,
+                reason: `${action}: ${queryOrCandidate}`,
+                performedBy: currentUser?.name || alloc.recruiterName,
+                idempotencyKey,
+                timestamp: stamp,
+              },
+              ...prev.diceCreditTransactions,
+            ]
+          : prev.diceCreditTransactions;
+
+      return {
+        ...prev,
+        diceCreditAllocations:
+          ruleCost > 0
+            ? prev.diceCreditAllocations.map((a) =>
+                a.id === alloc.id ? {...a, usedCredits: nextUsed, updatedAt: stamp} : a
+              )
+            : prev.diceCreditAllocations,
+        diceCreditUsageHistory: [usageEntry, ...prev.diceCreditUsageHistory.slice(0, 199)],
+        diceCreditTransactions: txList,
+        diceProcessedDeductionKeys: idempotencyKey
+          ? [...prev.diceProcessedDeductionKeys.slice(-499), idempotencyKey]
+          : prev.diceProcessedDeductionKeys,
+        notifications: crossedLow
+          ? appendNotification(
+              prev,
+              'Dice Credits Running Low',
+              'Your Dice credits are running low.',
+              'system',
+              'home'
+            )
+          : prev.notifications,
+      };
+    });
+
+    if (crossedLow) {
+      notify('Your Dice credits are running low.', 'warning');
+    }
+
+    return {
+      ok: true,
+      creditsDeducted: ruleCost,
+      balanceAfter: afterAvail,
+    };
+  };
+
+  /* =====================================================================
+   * SECURITY SETTINGS SUITE — RBAC, AUDIT, DEVICES, API KEYS & ALERTS
+   * ===================================================================== */
+  const isSecurityAdmin = () =>
+    currentUser?.id === 'admin' || currentUser?.id === 'super-admin';
+
+  const generateSecureToken = (prefix: string): {raw: string; masked: string} => {
+    const bytes = new Uint8Array(18);
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i += 1) {
+        bytes[i] = Math.floor(Math.random() * 256);
+      }
+    }
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    const suffix = hex.slice(-4);
+    return {raw: `${prefix}${hex}`, masked: `${prefix}••••${suffix}`};
+  };
+
+  const guardSecurityAdmin = (attemptedAction: string): boolean => {
+    if (isSecurityAdmin()) return true;
+    const stamp = `2026-12-22 ${nowTime()}`;
+    setState((prev) => ({
+      ...prev,
+      auditLogs: appendAudit(prev, 'Security Settings', 'Status Changed', `Blocked unauthorized: ${attemptedAction}`, {
+        result: 'Failed',
+      }),
+      securityAlerts: [
+        {
+          id: `alt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          severity: 'High',
+          category: 'Unauthorized Access',
+          title: 'Blocked security policy change attempt',
+          description: `${currentUser?.name || 'Unknown'} (${currentUser?.role || 'Guest'}) attempted: ${attemptedAction}.`,
+          userOrIp: `${currentUser?.name || 'Unknown'} · 192.168.10.14`,
+          timestamp: stamp,
+          status: 'Open',
+        },
+        ...prev.securityAlerts,
+      ],
+    }));
+    notify('Only authorized Admin or Super Admin users can modify security settings.', 'warning');
+    return false;
+  };
+
+  const addSecurityAlert = (
+    alert: Omit<SecurityAlertRecord, 'id' | 'timestamp' | 'status'>
+  ) => {
+    const stamp = `2026-12-22 ${nowTime()}`;
+    setState((prev) => ({
+      ...prev,
+      securityAlerts: [
+        {
+          ...alert,
+          id: `alt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          timestamp: stamp,
+          status: 'Open',
+        },
+        ...prev.securityAlerts.slice(0, 99),
+      ],
+    }));
+  };
+
+  const updateSecuritySuiteConfig = (patch: Partial<SecuritySuiteConfig>): boolean => {
+    if (!guardSecurityAdmin('Update security policy configuration')) return false;
+    const stamp = `2026-12-22 ${nowTime()}`;
+    const changedKeys = Object.keys(patch);
+    const prevMfa = state.securitySuiteConfig.mfaEnabled;
+    const prevIp = state.securitySuiteConfig.ipRestrictionEnabled;
+
+    setState((prev) => {
+      const nextCfg: SecuritySuiteConfig = {
+        ...prev.securitySuiteConfig,
+        ...patch,
+      };
+      const newAlerts: SecurityAlertRecord[] = [];
+      if (patch.mfaEnabled === false && prevMfa) {
+        newAlerts.push({
+          id: `alt-mfa-${Date.now()}`,
+          severity: 'Critical',
+          category: 'MFA Disabled',
+          title: 'Global MFA enforcement disabled',
+          description: `${currentUser?.name || 'Admin'} turned off global Multi-Factor Authentication.`,
+          userOrIp: `${currentUser?.name || 'Admin'} · 192.168.10.14`,
+          timestamp: stamp,
+          status: 'Open',
+        });
+      }
+      if (
+        patch.ipRestrictionEnabled !== undefined &&
+        patch.ipRestrictionEnabled !== prevIp
+      ) {
+        newAlerts.push({
+          id: `alt-ip-${Date.now()}`,
+          severity: 'Medium',
+          category: 'Admin Permission Change',
+          title: `IP restrictions ${patch.ipRestrictionEnabled ? 'enabled' : 'disabled'}`,
+          description: `IP access restriction policy was updated by ${currentUser?.name || 'Admin'}.`,
+          userOrIp: `${currentUser?.name || 'Admin'} · 192.168.10.14`,
+          timestamp: stamp,
+          status: 'Open',
+        });
+      }
+
+      return {
+        ...prev,
+        securitySuiteConfig: nextCfg,
+        platformSettings: {
+          ...prev.platformSettings,
+          security: {
+            ...prev.platformSettings.security,
+            minPasswordLength: nextCfg.minPasswordLength,
+            passwordExpiryDays: nextCfg.passwordExpiryDays,
+            sessionTimeoutMinutes: nextCfg.idleSessionTimeoutMinutes,
+            requireTwoFactor: nextCfg.mfaEnabled,
+            maxLoginAttempts: nextCfg.maxFailedLoginAttempts,
+            ipAllowlist: nextCfg.allowedIps,
+            enforceRbac: nextCfg.enforceRbac,
+            enforceDepartmentIsolation: nextCfg.enforceDepartmentIsolation,
+            suspiciousLoginDetection: nextCfg.authSuspiciousLoginDetection,
+            apiAccessControl: nextCfg.apiAuthRequired,
+            encryptedBackups: nextCfg.encryptedBackupsEnabled,
+            encryptionAtRest: nextCfg.encryptionAtRestEnabled,
+            csrfProtection: nextCfg.csrfProtection,
+            xssProtection: nextCfg.xssProtection,
+            sqlInjectionProtection: nextCfg.sqlInjectionProtection,
+            dataRetentionDays: nextCfg.auditRetentionDays,
+          },
+        },
+        securityAlerts: [...newAlerts, ...prev.securityAlerts].slice(0, 100),
+        auditLogs: appendAudit(
+          prev,
+          'Security Configuration',
+          'Updated',
+          `Updated ${changedKeys.slice(0, 4).join(', ')}${changedKeys.length > 4 ? ` (+${changedKeys.length - 4})` : ''}`,
+          {
+            previousValue: changedKeys.map((k) => `${k}=${String(prev.securitySuiteConfig[k as keyof SecuritySuiteConfig])}`).slice(0, 2).join('; '),
+            newValue: changedKeys.map((k) => `${k}=${String(nextCfg[k as keyof SecuritySuiteConfig])}`).slice(0, 2).join('; '),
+          }
+        ),
+      };
+    });
+    notify('Security settings updated', 'success');
+    return true;
+  };
+
+  const toggleSecurityRolePermission = (
+    role: string,
+    flag: keyof Omit<SecurityRoleMatrixRow, 'role' | 'accessScope'>
+  ): boolean => {
+    if (!guardSecurityAdmin(`Modify ${flag} permission for ${role}`)) return false;
+    const stamp = `2026-12-22 ${nowTime()}`;
+    setState((prev) => {
+      const target = prev.securityRoleMatrix.find((r) => r.role === role);
+      const nextVal = target ? !target[flag] : true;
+      const alert: SecurityAlertRecord = {
+        id: `alt-perm-${Date.now()}`,
+        severity: nextVal && (flag === 'manage' || flag === 'delete' || flag === 'export') ? 'High' : 'Low',
+        category: 'Admin Permission Change',
+        title: `Role permission changed: ${role}`,
+        description: `${currentUser?.name || 'Admin'} set "${flag}" to ${nextVal ? 'Allowed' : 'Denied'} for ${role}.`,
+        userOrIp: `${currentUser?.name || 'Admin'} · 192.168.10.14`,
+        timestamp: stamp,
+        status: 'Open',
+      };
+      return {
+        ...prev,
+        securityRoleMatrix: prev.securityRoleMatrix.map((row) =>
+          row.role === role ? {...row, [flag]: nextVal} : row
+        ),
+        securityAlerts: [alert, ...prev.securityAlerts].slice(0, 100),
+        auditLogs: appendAudit(prev, 'Role & Permission Management', 'Updated', `${role} · ${flag}`, {
+          previousValue: String(Boolean(target?.[flag])),
+          newValue: String(nextVal),
+        }),
+      };
+    });
+    notify(`Updated ${flag} permission for ${role}`, 'success');
+    return true;
+  };
+
+  const updateDeviceTrustStatus = (
+    deviceId: string,
+    status: SecurityDeviceRecord['trustStatus']
+  ): boolean => {
+    if (!guardSecurityAdmin(`Update device trust status to ${status}`)) return false;
+    setState((prev) => {
+      const dev = prev.securityDevices.find((d) => d.id === deviceId);
+      if (!dev) return prev;
+      return {
+        ...prev,
+        securityDevices: prev.securityDevices.map((d) =>
+          d.id === deviceId ? {...d, trustStatus: status} : d
+        ),
+        managedUsers: prev.managedUsers.map((u) =>
+          u.email.toLowerCase() === dev.email.toLowerCase()
+            ? {...u, deviceStatus: status === 'Trusted' ? 'Trusted' : 'Untrusted'}
+            : u
+        ),
+        auditLogs: appendAudit(prev, 'Device Management', 'Status Changed', dev.deviceName, {
+          previousValue: dev.trustStatus,
+          newValue: status,
+          ipAddress: dev.ipAddress,
+        }),
+      };
+    });
+    notify(`Device marked as ${status}`, status === 'Blocked' ? 'warning' : 'success');
+    return true;
+  };
+
+  const revokeDeviceSessions = (deviceId: string): boolean => {
+    if (!guardSecurityAdmin('Revoke sessions for device')) return false;
+    const dev = state.securityDevices.find((d) => d.id === deviceId);
+    if (!dev) return false;
+    setState((prev) => ({
+      ...prev,
+      activeSessions: prev.activeSessions.map((s) =>
+        s.userEmail.toLowerCase() === dev.email.toLowerCase() ? {...s, active: false} : s
+      ),
+      auditLogs: appendAudit(prev, 'Session Management', 'Status Changed', `Revoked sessions for ${dev.deviceName}`, {
+        ipAddress: dev.ipAddress,
+      }),
+    }));
+    notify(`Sessions revoked for ${dev.deviceName}`, 'info');
+    return true;
+  };
+
+  const createSecurityApiKey = (
+    name: string,
+    scope: SecurityApiKeyRecord['scope'],
+    expiresInDays: number
+  ): string | null => {
+    if (!guardSecurityAdmin('Create API key')) return null;
+    const trimmed = name.trim();
+    if (!trimmed) {
+      notify('Enter an API key name', 'warning');
+      return null;
+    }
+    const safeDays = Math.max(1, Math.min(365, Math.round(expiresInDays || 90)));
+    const prefix = scope === 'Read-Only' ? 'sages_ro_' : 'sages_live_';
+    const token = generateSecureToken(prefix);
+    const createdAt = new Date().toISOString().slice(0, 10);
+    const expiresDate = new Date(Date.now() + safeDays * 86400000).toISOString().slice(0, 10);
+    const record: SecurityApiKeyRecord = {
+      id: `key-${Date.now()}`,
+      name: trimmed,
+      keyPrefix: token.masked,
+      scope,
+      createdBy: currentUser?.name || 'Admin',
+      createdAt,
+      expiresAt: expiresDate,
+      lastUsedAt: 'Never',
+      status: 'Active',
+    };
+    setState((prev) => ({
+      ...prev,
+      securityApiKeys: [record, ...prev.securityApiKeys],
+      apiAccessLogs: [
+        {
+          id: `apilog-${Date.now()}`,
+          endpoint: '/api/v1/security/keys',
+          method: 'POST',
+          actor: currentUser?.name || 'Admin',
+          ipAddress: '192.168.10.14',
+          statusCode: 201,
+          result: 'Success',
+          timestamp: `2026-12-22 ${nowTime()}`,
+        },
+        ...prev.apiAccessLogs.slice(0, 99),
+      ],
+      auditLogs: appendAudit(prev, 'API Security', 'Created', `API Key: ${trimmed} (${token.masked})`, {
+        newValue: `scope=${scope}; expires=${expiresDate}`,
+      }),
+    }));
+    notify('API key created. Copy it now—it will not be shown again.', 'success');
+    return token.raw;
+  };
+
+  const revokeSecurityApiKey = (keyId: string): boolean => {
+    if (!guardSecurityAdmin('Revoke API key')) return false;
+    setState((prev) => {
+      const target = prev.securityApiKeys.find((k) => k.id === keyId);
+      if (!target) return prev;
+      return {
+        ...prev,
+        securityApiKeys: prev.securityApiKeys.map((k) =>
+          k.id === keyId ? {...k, status: 'Revoked'} : k
+        ),
+        auditLogs: appendAudit(prev, 'API Security', 'Status Changed', `Revoked API key: ${target.name}`, {
+          previousValue: target.status,
+          newValue: 'Revoked',
+        }),
+      };
+    });
+    notify('API key revoked', 'warning');
+    return true;
+  };
+
+  const rotateSecurityApiKey = (keyId: string): string | null => {
+    if (!guardSecurityAdmin('Rotate API key')) return null;
+    const target = state.securityApiKeys.find((k) => k.id === keyId);
+    if (!target) return null;
+    const prefix = target.scope === 'Read-Only' ? 'sages_ro_' : 'sages_live_';
+    const token = generateSecureToken(prefix);
+    const expiresDate = new Date(
+      Date.now() + (state.securitySuiteConfig.apiAutoKeyRotationDays || 90) * 86400000
+    )
+      .toISOString()
+      .slice(0, 10);
+    setState((prev) => ({
+      ...prev,
+      securityApiKeys: prev.securityApiKeys.map((k) =>
+        k.id === keyId
+          ? {...k, keyPrefix: token.masked, expiresAt: expiresDate, status: 'Active'}
+          : k
+      ),
+      auditLogs: appendAudit(prev, 'API Security', 'Updated', `Rotated API key: ${target.name}`, {
+        previousValue: target.keyPrefix,
+        newValue: token.masked,
+      }),
+    }));
+    notify('API key rotated. Copy the new key immediately.', 'success');
+    return token.raw;
+  };
+
+  const updateSecurityAlertStatus = (
+    alertId: string,
+    status: SecurityAlertRecord['status']
+  ): boolean => {
+    if (!guardSecurityAdmin(`Mark security alert ${status}`)) return false;
+    setState((prev) => {
+      const target = prev.securityAlerts.find((a) => a.id === alertId);
+      if (!target) return prev;
+      return {
+        ...prev,
+        securityAlerts: prev.securityAlerts.map((a) =>
+          a.id === alertId ? {...a, status} : a
+        ),
+        auditLogs: appendAudit(prev, 'Security Alerts', 'Status Changed', target.title, {
+          previousValue: target.status,
+          newValue: status,
+        }),
+      };
+    });
+    notify(`Alert marked ${status}`, 'info');
+    return true;
+  };
+
+  const revokeAllSessionsForUser = (email: string): boolean => {
+    if (!guardSecurityAdmin(`Revoke all sessions for ${email}`)) return false;
+    setState((prev) => ({
+      ...prev,
+      activeSessions: prev.activeSessions.map((s) =>
+        s.userEmail.toLowerCase() === email.toLowerCase() ? {...s, active: false} : s
+      ),
+      auditLogs: appendAudit(prev, 'Session Management', 'Status Changed', `Revoked all sessions for ${email}`),
+    }));
+    notify(`All active sessions revoked for ${email}`, 'info');
+    return true;
+  };
+
+  const terminateAllActiveSessions = (): boolean => {
+    if (!guardSecurityAdmin('Terminate all active sessions')) return false;
+    setState((prev) => ({
+      ...prev,
+      activeSessions: prev.activeSessions.map((s) => ({...s, active: false})),
+      auditLogs: appendAudit(prev, 'Session Management', 'Bulk Action', 'Terminated all active user sessions'),
+    }));
+    notify('All active sessions terminated', 'warning');
+    return true;
+  };
+
+  const forcePasswordChangeForUser = (userId: string): boolean => {
+    if (!guardSecurityAdmin('Force password change')) return false;
+    setState((prev) => {
+      const target = prev.managedUsers.find((u) => u.id === userId);
+      if (!target) return prev;
+      return {
+        ...prev,
+        managedUsers: prev.managedUsers.map((u) =>
+          u.id === userId ? {...u, mustChangePassword: true} : u
+        ),
+        auditLogs: appendAudit(prev, 'User Access Control', 'Updated', `Forced password change: ${target.name}`, {
+          newValue: 'mustChangePassword=true',
+        }),
+      };
+    });
+    notify('User will be prompted to change password on next login', 'info');
+    return true;
+  };
+
+  const suspendManagedUser = (userId: string): boolean => {
+    if (!guardSecurityAdmin('Suspend user account')) return false;
+    setState((prev) => {
+      const target = prev.managedUsers.find((u) => u.id === userId);
+      if (!target) return prev;
+      return {
+        ...prev,
+        managedUsers: prev.managedUsers.map((u) =>
+          u.id === userId ? {...u, status: 'Suspended'} : u
+        ),
+        activeSessions: prev.securitySuiteConfig.logoutOnAccountSuspension
+          ? prev.activeSessions.map((s) =>
+              s.userEmail.toLowerCase() === target.email.toLowerCase() ? {...s, active: false} : s
+            )
+          : prev.activeSessions,
+        auditLogs: appendAudit(prev, 'User Access Control', 'Status Changed', `Suspended account: ${target.name}`, {
+          previousValue: target.status,
+          newValue: 'Suspended',
+        }),
+      };
+    });
+    notify('Account suspended and active sessions revoked', 'warning');
+    return true;
+  };
+
+  const toggleUserLoginRestriction = (userId: string): boolean => {
+    if (!guardSecurityAdmin('Toggle user login restriction')) return false;
+    setState((prev) => {
+      const target = prev.managedUsers.find((u) => u.id === userId);
+      if (!target) return prev;
+      const next = !target.loginRestricted;
+      return {
+        ...prev,
+        managedUsers: prev.managedUsers.map((u) =>
+          u.id === userId ? {...u, loginRestricted: next} : u
+        ),
+        auditLogs: appendAudit(prev, 'User Access Control', 'Status Changed', `Login restriction: ${target.name}`, {
+          previousValue: String(Boolean(target.loginRestricted)),
+          newValue: String(next),
+        }),
+      };
+    });
+    notify('User login access restriction updated', 'info');
+    return true;
+  };
+
+  /* =====================================================================
+   * USER ACCESS MANAGEMENT — PROFILES, RBAC, NO SELF-ESCALATION & REQUESTS
+   * ===================================================================== */
+  const getUamProfile = (user: ManagedUser): UamUserPermissionProfile => {
+    const existing = state.uamProfiles[user.id];
+    if (existing) return existing;
+    return buildDefaultUamProfile(user.id, user.email, user.role, user.department);
+  };
+
+  const isSelfAccount = (user: ManagedUser): boolean => {
+    if (!currentUser) return false;
+    return (
+      user.email.toLowerCase() === currentUser.email.toLowerCase() ||
+      user.id === currentUser.id
+    );
+  };
+
+  const appendUamHistory = (
+    prev: PersistedState,
+    entry: Omit<UamAccessHistoryEntry, 'id' | 'timestamp' | 'ipAddress' | 'changedBy'>
+  ): UamAccessHistoryEntry[] => [
+    {
+      ...entry,
+      id: `uah-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      changedBy: currentUser?.name || 'Admin',
+      timestamp: `2026-12-22 ${nowTime()}`,
+      ipAddress: '192.168.10.14',
+    },
+    ...prev.uamAccessHistory.slice(0, 199),
+  ];
+
+  const updateUamLoginAccess = (
+    userId: string,
+    patch: Partial<
+      Pick<
+        UamUserPermissionProfile,
+        'loginEnabled' | 'loginExpiryDate' | 'restrictByIp' | 'restrictUntrustedDevices'
+      >
+    >,
+    remarks = 'Updated login access policy'
+  ): boolean => {
+    if (!guardSecurityAdmin('Modify user login access')) return false;
+    const target = state.managedUsers.find((u) => u.id === userId);
+    if (!target) return false;
+
+    setState((prev) => {
+      const currentProf =
+        prev.uamProfiles[userId] ||
+        buildDefaultUamProfile(target.id, target.email, target.role, target.department);
+      const nextProf: UamUserPermissionProfile = {...currentProf, ...patch};
+      const disableLogin = patch.loginEnabled === false;
+      return {
+        ...prev,
+        uamProfiles: {...prev.uamProfiles, [userId]: nextProf},
+        managedUsers: prev.managedUsers.map((u) =>
+          u.id === userId && patch.loginEnabled !== undefined
+            ? {...u, loginRestricted: !patch.loginEnabled}
+            : u
+        ),
+        activeSessions: disableLogin
+          ? prev.activeSessions.map((s) =>
+              s.userEmail.toLowerCase() === target.email.toLowerCase() ? {...s, active: false} : s
+            )
+          : prev.activeSessions,
+        uamAccessHistory: appendUamHistory(prev, {
+          userId: target.employeeCode || target.id,
+          employeeName: target.name,
+          action: 'Login Access Change',
+          previousAccess: `Login=${currentProf.loginEnabled ? 'Enabled' : 'Disabled'}; IP=${currentProf.restrictByIp}`,
+          newAccess: `Login=${nextProf.loginEnabled ? 'Enabled' : 'Disabled'}; IP=${nextProf.restrictByIp}`,
+          approvedBy: currentUser?.name || 'Admin',
+          remarks,
+        }),
+        auditLogs: appendAudit(
+          prev,
+          'User Access Management',
+          'Updated',
+          `Login access updated: ${target.name}`,
+          {
+            previousValue: `loginEnabled=${currentProf.loginEnabled}`,
+            newValue: `loginEnabled=${nextProf.loginEnabled}`,
+          }
+        ),
+      };
+    });
+    notify(`Login access updated for ${target.name}`, 'success');
+    return true;
+  };
+
+  const assignUamUserRole = (
+    userId: string,
+    department: string,
+    designation: string,
+    newRole: string,
+    remarks = 'Role assignment update'
+  ): boolean => {
+    if (!guardSecurityAdmin('Assign user role')) return false;
+    const target = state.managedUsers.find((u) => u.id === userId);
+    if (!target) return false;
+    if (isSelfAccount(target)) {
+      notify('Users cannot modify or grant permissions to their own account.', 'warning');
+      return false;
+    }
+
+    const isPrivilegedRole =
+      newRole === 'Super Admin' || newRole === 'Admin' || newRole === 'IT Admin';
+    const mappedDept: Department =
+      department === 'Sales' ? 'Sales' : 'Recruitment';
+
+    setState((prev) => {
+      const approvalEntry = isPrivilegedRole
+        ? [
+            {
+              id: `apr-${Date.now()}`,
+              activity: 'Grant privileged role access',
+              authority: 'Super Admin',
+              requestedBy: currentUser?.name || 'Admin',
+              targetLabel: `${target.name} → ${newRole}`,
+              details: remarks,
+              status: 'Pending' as const,
+              createdAt: `2026-12-22 ${nowTime()}`,
+            },
+          ]
+        : [];
+      return {
+        ...prev,
+        managedUsers: prev.managedUsers.map((u) =>
+          u.id === userId
+            ? {
+                ...u,
+                department: mappedDept,
+                departmentName: department,
+                designation,
+                role: newRole,
+                roleId: newRole.toLowerCase().replace(/\s+/g, '-'),
+              }
+            : u
+        ),
+        uamProfiles: {
+          ...prev.uamProfiles,
+          [userId]: buildDefaultUamProfile(target.id, target.email, newRole, department),
+        },
+        approvals: [...approvalEntry, ...prev.approvals],
+        uamAccessHistory: appendUamHistory(prev, {
+          userId: target.employeeCode || target.id,
+          employeeName: target.name,
+          action: 'Role Change',
+          previousAccess: `${target.departmentName || target.department} / ${target.role}`,
+          newAccess: `${department} / ${newRole}`,
+          approvedBy: isPrivilegedRole ? 'Pending Super Admin Approval' : currentUser?.name || 'Admin',
+          remarks,
+        }),
+        auditLogs: appendAudit(
+          prev,
+          'User Access Management',
+          'Updated',
+          `Role assigned: ${target.name} → ${newRole}`,
+          {previousValue: target.role, newValue: newRole}
+        ),
+      };
+    });
+    notify(
+      isPrivilegedRole
+        ? `Role updated and privileged approval logged for ${target.name}.`
+        : `Role updated for ${target.name}.`,
+      'success'
+    );
+    return true;
+  };
+
+  const setUamDepartmentAccess = (
+    userId: string,
+    dept: UamDepartmentKey,
+    allowed: boolean
+  ): boolean => {
+    if (!guardSecurityAdmin('Modify department access')) return false;
+    const target = state.managedUsers.find((u) => u.id === userId);
+    if (!target) return false;
+    if (isSelfAccount(target)) {
+      notify('Users cannot grant department access to themselves.', 'warning');
+      return false;
+    }
+    setState((prev) => {
+      const currentProf =
+        prev.uamProfiles[userId] ||
+        buildDefaultUamProfile(target.id, target.email, target.role, target.department);
+      return {
+        ...prev,
+        uamProfiles: {
+          ...prev.uamProfiles,
+          [userId]: {
+            ...currentProf,
+            departmentAccess: {...currentProf.departmentAccess, [dept]: allowed},
+          },
+        },
+        uamAccessHistory: appendUamHistory(prev, {
+          userId: target.employeeCode || target.id,
+          employeeName: target.name,
+          action: 'Department Access',
+          previousAccess: `${dept}: ${currentProf.departmentAccess[dept] ? 'Allow' : 'Deny'}`,
+          newAccess: `${dept}: ${allowed ? 'Allow' : 'Deny'}`,
+          approvedBy: currentUser?.name || 'Admin',
+          remarks: `Department access ${allowed ? 'granted' : 'revoked'}`,
+        }),
+        auditLogs: appendAudit(
+          prev,
+          'User Access Management',
+          'Updated',
+          `${target.name} · ${dept} dept ${allowed ? 'Allowed' : 'Denied'}`
+        ),
+      };
+    });
+    return true;
+  };
+
+  const setUamModulePermission = (
+    userId: string,
+    moduleKey: string,
+    allowed: boolean
+  ): boolean => {
+    if (!guardSecurityAdmin('Modify module permission')) return false;
+    const target = state.managedUsers.find((u) => u.id === userId);
+    if (!target) return false;
+    if (isSelfAccount(target)) {
+      notify('Users cannot grant module permissions to themselves.', 'warning');
+      return false;
+    }
+    setState((prev) => {
+      const currentProf =
+        prev.uamProfiles[userId] ||
+        buildDefaultUamProfile(target.id, target.email, target.role, target.department);
+      return {
+        ...prev,
+        uamProfiles: {
+          ...prev.uamProfiles,
+          [userId]: {
+            ...currentProf,
+            moduleAccess: {...currentProf.moduleAccess, [moduleKey]: allowed},
+          },
+        },
+        uamAccessHistory: appendUamHistory(prev, {
+          userId: target.employeeCode || target.id,
+          employeeName: target.name,
+          action: 'Module Permission',
+          previousAccess: `${moduleKey}: ${currentProf.moduleAccess[moduleKey] ? 'Enabled' : 'Disabled'}`,
+          newAccess: `${moduleKey}: ${allowed ? 'Enabled' : 'Disabled'}`,
+          approvedBy: currentUser?.name || 'Admin',
+          remarks: 'Updated module permission matrix',
+        }),
+      };
+    });
+    return true;
+  };
+
+  const setUamPageActionPermission = (
+    userId: string,
+    moduleKey: string,
+    flag: UamActionFlag,
+    allowed: boolean
+  ): boolean => {
+    if (!guardSecurityAdmin('Modify page action permission')) return false;
+    const target = state.managedUsers.find((u) => u.id === userId);
+    if (!target) return false;
+    if (isSelfAccount(target)) {
+      notify('Users cannot grant action permissions to themselves.', 'warning');
+      return false;
+    }
+    setState((prev) => {
+      const currentProf =
+        prev.uamProfiles[userId] ||
+        buildDefaultUamProfile(target.id, target.email, target.role, target.department);
+      const existingMod = currentProf.pagePermissions[moduleKey] || {
+        view: true,
+        create: false,
+        edit: false,
+        delete: false,
+        assign: false,
+        approve: false,
+        download: false,
+        export: false,
+        manage: false,
+      };
+      return {
+        ...prev,
+        uamProfiles: {
+          ...prev.uamProfiles,
+          [userId]: {
+            ...currentProf,
+            pagePermissions: {
+              ...currentProf.pagePermissions,
+              [moduleKey]: {...existingMod, [flag]: allowed},
+            },
+          },
+        },
+        uamAccessHistory: appendUamHistory(prev, {
+          userId: target.employeeCode || target.id,
+          employeeName: target.name,
+          action: 'Action Permission',
+          previousAccess: `${moduleKey}.${flag}=${existingMod[flag]}`,
+          newAccess: `${moduleKey}.${flag}=${allowed}`,
+          approvedBy: currentUser?.name || 'Admin',
+          remarks: 'Page & action permission updated',
+        }),
+      };
+    });
+    return true;
+  };
+
+  const submitUserAccessRequest = (
+    req: Omit<UserAccessRequest, 'id' | 'status' | 'requestedAt' | 'managerRemarks'>
+  ) => {
+    const newReq: UserAccessRequest = {
+      ...req,
+      id: `uar-${Date.now()}`,
+      managerRemarks: '',
+      status: 'Pending Manager',
+      requestedAt: `2026-12-22 ${nowTime()}`,
+    };
+    setState((prev) => ({
+      ...prev,
+      userAccessRequests: [newReq, ...prev.userAccessRequests],
+      auditLogs: appendAudit(
+        prev,
+        'User Access Requests',
+        'Created',
+        `${req.employeeName} requested ${req.requestedPermission} on ${req.requestedModule}`
+      ),
+    }));
+    notify('Access request submitted for Reporting Manager review.', 'success');
+  };
+
+  const reviewUserAccessRequest = (
+    requestId: string,
+    decision: 'ForwardToAdmin' | 'Approve' | 'Reject',
+    managerRemarks: string
+  ): boolean => {
+    const targetReq = state.userAccessRequests.find((r) => r.id === requestId);
+    if (!targetReq) return false;
+    if (decision === 'Approve' && !guardSecurityAdmin('Approve user access request')) {
+      return false;
+    }
+
+    const stamp = `2026-12-22 ${nowTime()}`;
+    const nextStatus: UserAccessRequest['status'] =
+      decision === 'ForwardToAdmin'
+        ? 'Pending Admin'
+        : decision === 'Approve'
+        ? 'Approved'
+        : 'Rejected';
+
+    setState((prev) => {
+      const matchedUser = prev.managedUsers.find(
+        (u) =>
+          u.email.toLowerCase() === targetReq.email.toLowerCase() ||
+          (u.employeeCode && u.employeeCode === targetReq.employeeId)
+      );
+      let nextProfiles = prev.uamProfiles;
+      if (decision === 'Approve' && matchedUser) {
+        const prof =
+          prev.uamProfiles[matchedUser.id] ||
+          buildDefaultUamProfile(
+            matchedUser.id,
+            matchedUser.email,
+            matchedUser.role,
+            matchedUser.department
+          );
+        const modKey = `rec:${targetReq.requestedModule}`;
+        const flagKey = targetReq.requestedPermission.toLowerCase() as UamActionFlag;
+        const currentMod = prof.pagePermissions[modKey] || {
+          view: true,
+          create: false,
+          edit: false,
+          delete: false,
+          assign: false,
+          approve: false,
+          download: false,
+          export: false,
+          manage: false,
+        };
+        nextProfiles = {
+          ...prev.uamProfiles,
+          [matchedUser.id]: {
+            ...prof,
+            moduleAccess: {...prof.moduleAccess, [modKey]: true},
+            pagePermissions: {
+              ...prof.pagePermissions,
+              [modKey]: {
+                ...currentMod,
+                [flagKey]: true,
+              },
+            },
+          },
+        };
+      }
+
+      return {
+        ...prev,
+        userAccessRequests: prev.userAccessRequests.map((r) =>
+          r.id === requestId
+            ? {
+                ...r,
+                status: nextStatus,
+                managerRemarks: managerRemarks || r.managerRemarks,
+                reviewedBy:
+                  decision === 'ForwardToAdmin' ? currentUser?.name || 'Manager' : r.reviewedBy,
+                decidedBy:
+                  decision === 'Approve' || decision === 'Reject'
+                    ? currentUser?.name || 'Admin'
+                    : r.decidedBy,
+                decidedAt:
+                  decision === 'Approve' || decision === 'Reject' ? stamp : r.decidedAt,
+              }
+            : r
+        ),
+        uamProfiles: nextProfiles,
+        notifications: appendNotification(
+          prev,
+          `Access Request ${nextStatus}`,
+          `${targetReq.employeeName}: ${targetReq.requestedPermission} on ${targetReq.requestedModule} is ${nextStatus}.`,
+          'system',
+          'adm-uam-requests'
+        ),
+        uamAccessHistory: appendUamHistory(prev, {
+          userId: targetReq.employeeId,
+          employeeName: targetReq.employeeName,
+          action: `Access Request ${nextStatus}`,
+          previousAccess: `${targetReq.requestedModule}: Standard`,
+          newAccess:
+            decision === 'Approve'
+              ? `${targetReq.requestedModule}: +${targetReq.requestedPermission}`
+              : nextStatus,
+          approvedBy: currentUser?.name || 'Admin',
+          remarks: managerRemarks || targetReq.reason,
+        }),
+        auditLogs: appendAudit(
+          prev,
+          'User Access Requests',
+          decision === 'Approve' ? 'Approved' : 'Status Changed',
+          `${targetReq.employeeName} · ${targetReq.requestedModule} (${nextStatus})`
+        ),
+      };
+    });
+    notify(`Access request marked ${nextStatus}`, decision === 'Reject' ? 'warning' : 'success');
+    return true;
+  };
+
+  const terminateAndRevokeUser = (
+    userId: string,
+    remarks = 'Employee terminated — access & sessions revoked'
+  ): boolean => {
+    if (!guardSecurityAdmin('Terminate employee and revoke access')) return false;
+    const target = state.managedUsers.find((u) => u.id === userId);
+    if (!target) return false;
+    if (isSelfAccount(target)) {
+      notify('You cannot terminate your own active administrator account.', 'warning');
+      return false;
+    }
+
+    setState((prev) => {
+      const currentProf =
+        prev.uamProfiles[userId] ||
+        buildDefaultUamProfile(target.id, target.email, target.role, target.department);
+      return {
+        ...prev,
+        managedUsers: prev.managedUsers.map((u) =>
+          u.id === userId
+            ? {
+                ...u,
+                status: 'Terminated',
+                loginRestricted: true,
+                exitDate: new Date().toISOString().slice(0, 10),
+              }
+            : u
+        ),
+        uamProfiles: {
+          ...prev.uamProfiles,
+          [userId]: {...currentProf, loginEnabled: false},
+        },
+        activeSessions: prev.activeSessions.map((s) =>
+          s.userEmail.toLowerCase() === target.email.toLowerCase() ? {...s, active: false} : s
+        ),
+        uamAccessHistory: appendUamHistory(prev, {
+          userId: target.employeeCode || target.id,
+          employeeName: target.name,
+          action: 'Termination & Revocation',
+          previousAccess: `${target.status} / Login Enabled`,
+          newAccess: 'Terminated / All Sessions Revoked',
+          approvedBy: currentUser?.name || 'Admin',
+          remarks,
+        }),
+        auditLogs: appendAudit(
+          prev,
+          'User Access Management',
+          'Status Changed',
+          `Terminated & revoked all sessions: ${target.name}`,
+          {previousValue: target.status, newValue: 'Terminated'}
+        ),
+      };
+    });
+    notify(`${target.name} deactivated and all sessions revoked.`, 'warning');
+    return true;
+  };
+
+  /* =====================================================================
+   * MY JOBS — MANAGER / TEAM LEAD / RECRUITER ASSIGNMENT WORKFLOW
+   * ===================================================================== */
+  const canAssignJobsAcrossTeams = () =>
+    currentUser?.id === 'rec-manager' ||
+    currentUser?.id === 'admin' ||
+    currentUser?.id === 'super-admin';
+
+  const isTeamLeadActor = () => currentUser?.id === 'team-lead';
+
+  const activeTeamLeadIdForActor = () => {
+    const matched = ROSTER_TEAM_LEADS.find(
+      (tl) =>
+        tl.name.toLowerCase() === (currentUser?.name || '').toLowerCase() ||
+        tl.email.toLowerCase() === (currentUser?.email || '').toLowerCase()
+    );
+    return matched?.id || 'tl-001';
+  };
+
+  const assignJobToTeamLead = (
+    jobId: string,
+    teamLeadId: string,
+    priority: 'High' | 'Medium' | 'Low',
+    targetDate: string,
+    instructions: string
+  ): boolean => {
+    if (!canAssignJobsAcrossTeams()) {
+      notify('Only Recruitment Manager or Admin can assign jobs to Team Leads.', 'warning');
+      return false;
+    }
+    const job = state.requirements.find((r) => r.id === jobId);
+    const tl = ROSTER_TEAM_LEADS.find((t) => t.id === teamLeadId);
+    if (!job || !tl) return false;
+
+    const stamp = `2026-12-22 ${nowTime()}`;
+    const mappedPriority: 'High' | 'Medium' | 'Normal' =
+      priority === 'Low' ? 'Normal' : priority;
+
+    setState((prev) => ({
+      ...prev,
+      requirements: prev.requirements.map((r) =>
+        r.id === jobId
+          ? {
+              ...r,
+              assignedTeamLead: tl.name,
+              priority: mappedPriority,
+              expectedClosureDate: targetDate || r.expectedClosureDate,
+              managerRemarks: instructions || r.managerRemarks,
+            }
+          : r
+      ),
+      jobAssignmentHistory: [
+        {
+          id: `jah-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          jobId: job.id,
+          jobCode: job.code,
+          jobTitle: job.title,
+          action: 'Assigned',
+          previousRecruiter: job.assignedTeamLead || 'Unassigned',
+          newRecruiter: `Team Lead: ${tl.name} (${tl.code})`,
+          teamLeadName: tl.name,
+          assignedBy: currentUser?.name || 'Recruitment Manager',
+          timestamp: stamp,
+          reason: instructions || 'Assigned to Team Lead for recruiter allocation.',
+        },
+        ...prev.jobAssignmentHistory,
+      ],
+      notifications: appendNotification(
+        prev,
+        `Job Assigned to Team Lead: ${job.code}`,
+        `${job.title} (${job.client}) assigned to ${tl.name}.`,
+        'system',
+        'my-requirements'
+      ),
+      auditLogs: appendAudit(
+        prev,
+        'My Jobs Assignment',
+        'Updated',
+        `Assigned ${job.code} to Team Lead ${tl.name}`
+      ),
+    }));
+    notify(`${job.code} assigned to Team Lead ${tl.name}.`, 'success');
+    return true;
+  };
+
+  const assignJobToRecruiters = (payload: {
+    jobId: string;
+    teamLeadId: string;
+    recruiterIds: string[];
+    priority: 'High' | 'Medium' | 'Low';
+    targetSubmissions: number;
+    targetDate: string;
+    instructions: string;
+  }): boolean => {
+    const allowed = canAssignJobsAcrossTeams() || isTeamLeadActor();
+    if (!allowed) {
+      notify('Only Recruitment Manager, Team Lead, or Admin can assign recruiters.', 'warning');
+      return false;
+    }
+
+    const effectiveTlId = isTeamLeadActor()
+      ? activeTeamLeadIdForActor()
+      : payload.teamLeadId;
+    const job = state.requirements.find((r) => r.id === payload.jobId);
+    const tl = ROSTER_TEAM_LEADS.find((t) => t.id === effectiveTlId);
+    if (!job || !tl) return false;
+
+    const selectedRecs = ROSTER_RECRUITERS.filter(
+      (rec) =>
+        payload.recruiterIds.includes(rec.id) &&
+        rec.status === 'Active' &&
+        (canAssignJobsAcrossTeams() || rec.teamLeadId === effectiveTlId)
+    );
+    if (selectedRecs.length === 0) {
+      notify('Select at least one active recruiter from the authorized team.', 'warning');
+      return false;
+    }
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const stamp = `2026-12-22 ${nowTime()}`;
+    const assigner = currentUser?.name || 'Recruitment Manager';
+    const mappedPriority: 'High' | 'Medium' | 'Normal' =
+      payload.priority === 'Low' ? 'Normal' : payload.priority;
+
+    setState((prev) => {
+      const nextAssignments = [...prev.jobAssignments];
+      const nextHistory: JobAssignmentHistoryEntry[] = [];
+
+      selectedRecs.forEach((rec) => {
+        const existingIdx = nextAssignments.findIndex(
+          (a) => a.jobId === job.id && a.recruiterId === rec.id
+        );
+        if (existingIdx >= 0) {
+          nextAssignments[existingIdx] = {
+            ...nextAssignments[existingIdx],
+            teamLeadId: tl.id,
+            teamLeadName: tl.name,
+            assignedBy: assigner,
+            priority: payload.priority,
+            targetSubmissions: Math.max(1, payload.targetSubmissions || 3),
+            targetDate: payload.targetDate || nextAssignments[existingIdx].targetDate,
+            instructions: payload.instructions || nextAssignments[existingIdx].instructions,
+          };
+        } else {
+          nextAssignments.unshift({
+            id: `ja-${Date.now()}-${rec.code}`,
+            jobId: job.id,
+            jobCode: job.code,
+            jobTitle: job.title,
+            clientName: job.client,
+            recruitmentManager: 'Recruitment Manager',
+            teamLeadId: tl.id,
+            teamLeadName: tl.name,
+            recruiterId: rec.id,
+            recruiterCode: rec.code,
+            recruiterName: rec.name,
+            assignedBy: assigner,
+            priority: payload.priority,
+            targetSubmissions: Math.max(1, payload.targetSubmissions || 3),
+            actualSubmissions: 0,
+            assignmentDate: todayIso,
+            targetDate: payload.targetDate || '2027-01-10',
+            instructions: payload.instructions || 'Begin sourcing qualified profiles.',
+            status: 'Assigned',
+            remarks: '',
+          });
+        }
+        nextHistory.push({
+          id: `jah-${Date.now()}-${rec.code}-${Math.random().toString(36).slice(2, 4)}`,
+          jobId: job.id,
+          jobCode: job.code,
+          jobTitle: job.title,
+          action: 'Assigned',
+          previousRecruiter: existingIdx >= 0 ? rec.name : 'Unassigned',
+          newRecruiter: `${rec.name} (${rec.code})`,
+          teamLeadName: tl.name,
+          assignedBy: assigner,
+          timestamp: stamp,
+          reason: payload.instructions || 'Assigned via My Jobs workflow.',
+        });
+      });
+
+      const mergedRecruiterNames = Array.from(
+        new Set([
+          ...(job.assignedRecruiters || []),
+          ...selectedRecs.map((r) => r.name),
+        ])
+      );
+
+      return {
+        ...prev,
+        requirements: prev.requirements.map((r) =>
+          r.id === job.id
+            ? {
+                ...r,
+                assignedTeamLead: tl.name,
+                assignedRecruiter: selectedRecs[0].name,
+                assignedRecruiterId: selectedRecs[0].id,
+                assignedRecruiters: mergedRecruiterNames,
+                priority: mappedPriority,
+                expectedClosureDate: payload.targetDate || r.expectedClosureDate,
+              }
+            : r
+        ),
+        jobAssignments: nextAssignments,
+        jobAssignmentHistory: [...nextHistory, ...prev.jobAssignmentHistory],
+        notifications: appendNotification(
+          prev,
+          `New Job Assigned: ${job.code}`,
+          `${job.title} assigned to ${selectedRecs.map((r) => r.name).join(', ')} (Team Lead: ${tl.name}).`,
+          'system',
+          'my-requirements'
+        ),
+        auditLogs: appendAudit(
+          prev,
+          'My Jobs Assignment',
+          'Created',
+          `Assigned ${job.code} to ${selectedRecs.map((r) => r.code).join(', ')}`
+        ),
+      };
+    });
+
+    notify(
+      `${job.code} assigned to ${selectedRecs.map((r) => r.name).join(', ')}. Notifications sent.`,
+      'success'
+    );
+    return true;
+  };
+
+  const reassignJobAssignment = (
+    assignmentId: string,
+    newTeamLeadId: string,
+    newRecruiterId: string,
+    reason: string
+  ): boolean => {
+    const allowed = canAssignJobsAcrossTeams() || isTeamLeadActor();
+    if (!allowed) {
+      notify('You do not have permission to reassign jobs.', 'warning');
+      return false;
+    }
+    const existing = state.jobAssignments.find((a) => a.id === assignmentId);
+    if (!existing) return false;
+
+    const effectiveTlId = isTeamLeadActor() ? activeTeamLeadIdForActor() : newTeamLeadId;
+    if (isTeamLeadActor() && existing.teamLeadId !== effectiveTlId) {
+      notify('Team Leads can only reassign jobs within their own team.', 'warning');
+      return false;
+    }
+
+    const tl = ROSTER_TEAM_LEADS.find((t) => t.id === effectiveTlId);
+    const rec = ROSTER_RECRUITERS.find(
+      (r) =>
+        r.id === newRecruiterId &&
+        r.status === 'Active' &&
+        (canAssignJobsAcrossTeams() || r.teamLeadId === effectiveTlId)
+    );
+    if (!tl || !rec) {
+      notify('Select a valid active recruiter in the authorized team.', 'warning');
+      return false;
+    }
+
+    const stamp = `2026-12-22 ${nowTime()}`;
+    const assigner = currentUser?.name || 'Recruitment Manager';
+
+    setState((prev) => ({
+      ...prev,
+      jobAssignments: prev.jobAssignments.map((a) =>
+        a.id === assignmentId
+          ? {
+              ...a,
+              teamLeadId: tl.id,
+              teamLeadName: tl.name,
+              recruiterId: rec.id,
+              recruiterCode: rec.code,
+              recruiterName: rec.name,
+              assignedBy: assigner,
+              status: 'Assigned',
+              remarks: reason || a.remarks,
+            }
+          : a
+      ),
+      requirements: prev.requirements.map((r) =>
+        r.id === existing.jobId
+          ? {
+              ...r,
+              assignedTeamLead: tl.name,
+              assignedRecruiter: rec.name,
+              assignedRecruiterId: rec.id,
+              assignedRecruiters: Array.from(
+                new Set([
+                  ...(r.assignedRecruiters || []).filter((n) => n !== existing.recruiterName),
+                  rec.name,
+                ])
+              ),
+            }
+          : r
+      ),
+      jobAssignmentHistory: [
+        {
+          id: `jah-${Date.now()}-rea`,
+          jobId: existing.jobId,
+          jobCode: existing.jobCode,
+          jobTitle: existing.jobTitle,
+          action: 'Reassigned',
+          previousRecruiter: `${existing.recruiterName} (${existing.recruiterCode})`,
+          newRecruiter: `${rec.name} (${rec.code})`,
+          teamLeadName: tl.name,
+          assignedBy: assigner,
+          timestamp: stamp,
+          reason: reason || 'Rebalanced team workload.',
+        },
+        ...prev.jobAssignmentHistory,
+      ],
+      notifications: appendNotification(
+        prev,
+        `Job Reassigned: ${existing.jobCode}`,
+        `${existing.jobTitle} reassigned from ${existing.recruiterName} to ${rec.name}.`,
+        'system',
+        'my-requirements'
+      ),
+      auditLogs: appendAudit(
+        prev,
+        'My Jobs Assignment',
+        'Status Changed',
+        `Reassigned ${existing.jobCode}: ${existing.recruiterName} → ${rec.name}`
+      ),
+    }));
+
+    notify(`${existing.jobCode} reassigned to ${rec.name}.`, 'success');
+    return true;
+  };
+
+  const updateJobAssignmentProgress = (
+    assignmentId: string,
+    patch: {
+      status?: JobAssignmentStatus;
+      actualSubmissions?: number;
+      remarks?: string;
+      clarificationNote?: string;
+    }
+  ): boolean => {
+    const existing = state.jobAssignments.find((a) => a.id === assignmentId);
+    if (!existing) return false;
+    const stamp = `2026-12-22 ${nowTime()}`;
+    const actor = currentUser?.name || existing.recruiterName;
+
+    setState((prev) => ({
+      ...prev,
+      jobAssignments: prev.jobAssignments.map((a) =>
+        a.id === assignmentId
+          ? {
+              ...a,
+              ...(patch.status ? {status: patch.status} : {}),
+              ...(patch.actualSubmissions !== undefined
+                ? {actualSubmissions: Math.max(0, patch.actualSubmissions)}
+                : {}),
+              ...(patch.remarks !== undefined ? {remarks: patch.remarks} : {}),
+              ...(patch.clarificationNote !== undefined
+                ? {clarificationNote: patch.clarificationNote}
+                : {}),
+            }
+          : a
+      ),
+      jobAssignmentHistory: [
+        {
+          id: `jah-${Date.now()}-upd`,
+          jobId: existing.jobId,
+          jobCode: existing.jobCode,
+          jobTitle: existing.jobTitle,
+          action: patch.clarificationNote
+            ? 'Clarification Requested'
+            : patch.status === 'Accepted'
+            ? 'Accepted'
+            : 'Status Updated',
+          previousRecruiter: `${existing.recruiterName} (${existing.status})`,
+          newRecruiter: `${existing.recruiterName} (${patch.status || existing.status})`,
+          teamLeadName: existing.teamLeadName,
+          assignedBy: actor,
+          timestamp: stamp,
+          reason:
+            patch.clarificationNote ||
+            patch.remarks ||
+            `Status changed to ${patch.status || existing.status}`,
+        },
+        ...prev.jobAssignmentHistory,
+      ],
+      notifications: patch.clarificationNote
+        ? appendNotification(
+            prev,
+            `Clarification Requested: ${existing.jobCode}`,
+            `${existing.recruiterName}: ${patch.clarificationNote}`,
+            'system',
+            'my-requirements'
+          )
+        : prev.notifications,
+    }));
+
+    notify(
+      patch.clarificationNote
+        ? 'Clarification request sent to Team Lead & Manager.'
+        : 'Job progress updated.',
+      'success'
+    );
+    return true;
+  };
+
   return (
     <AtsContext.Provider
       value={{
@@ -3453,6 +5890,43 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
         restoreBackupSnapshot,
         clearLoginHistory,
         resetDemoData,
+        getCurrentRecruiterCreditAccount,
+        assignDiceCredits,
+        adjustDiceCredits,
+        resetMonthlyDiceCredits,
+        transferDiceCredits,
+        extendDiceCreditValidity,
+        setDiceCreditStatus,
+        refundDiceTransaction,
+        updateDiceCreditSettings,
+        consumeDiceCredits,
+        updateSecuritySuiteConfig,
+        toggleSecurityRolePermission,
+        updateDeviceTrustStatus,
+        revokeDeviceSessions,
+        createSecurityApiKey,
+        revokeSecurityApiKey,
+        rotateSecurityApiKey,
+        updateSecurityAlertStatus,
+        addSecurityAlert,
+        revokeAllSessionsForUser,
+        terminateAllActiveSessions,
+        forcePasswordChangeForUser,
+        suspendManagedUser,
+        toggleUserLoginRestriction,
+        getUamProfile,
+        updateUamLoginAccess,
+        assignUamUserRole,
+        setUamDepartmentAccess,
+        setUamModulePermission,
+        setUamPageActionPermission,
+        submitUserAccessRequest,
+        reviewUserAccessRequest,
+        terminateAndRevokeUser,
+        assignJobToTeamLead,
+        assignJobToRecruiters,
+        reassignJobAssignment,
+        updateJobAssignmentProgress,
       }}
     >
       {children}

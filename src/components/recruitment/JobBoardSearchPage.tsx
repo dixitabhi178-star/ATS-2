@@ -32,6 +32,10 @@ import {
   statusTone,
 } from '../shared/UIPrimitives';
 import {CandidateSubmissionModal} from './CandidateSubmissionModal';
+import {
+  getAvailableCredits,
+  makeCreditIdempotencyKey,
+} from '../../utils/diceCredits';
 
 const DEFAULT_SKILLS = [
   'Business Analysis',
@@ -289,7 +293,12 @@ export function JobBoardSearchPage({
     notify,
     currentUser,
     setActiveSection,
+    getCurrentRecruiterCreditAccount,
+    diceCreditSettings,
+    consumeDiceCredits,
   } = useAts();
+
+  const diceAccount = getCurrentRecruiterCreditAccount();
 
   const isInternal = mode === 'internal';
   const board = JOB_BOARDS.find((b) => b.key === boardKey)!;
@@ -513,6 +522,29 @@ export function JobBoardSearchPage({
 
   const handleRunSearch = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isInternal && boardKey === 'dice') {
+      const key = makeCreditIdempotencyKey(
+        'search',
+        diceAccount?.recruiterId || currentUser?.id || 'anon',
+        `${query}|${locationFilter}|${new Date().toISOString().slice(0, 13)}`
+      );
+      const res = consumeDiceCredits(
+        'Dice Search',
+        `${query.trim() || 'All candidates'} · ${locationFilter.trim() || 'Any location'}`,
+        key
+      );
+      if (!res.ok) return;
+      setCriteriaApplied(true);
+      setPage(1);
+      recordSearch(boardKey, query, locationFilter, filtered.length);
+      notify(
+        res.creditsDeducted > 0
+          ? `Searched Dice — ${res.creditsDeducted} credit(s) deducted (${res.balanceAfter} remaining)`
+          : `Searched ${board.label} — criteria applied`,
+        'success'
+      );
+      return;
+    }
     setCriteriaApplied(true);
     setPage(1);
     if (!isInternal) {
@@ -521,6 +553,44 @@ export function JobBoardSearchPage({
     } else {
       notify(`Searched My Internal DB — ${filtered.length} matching resumes found`, 'success');
     }
+  };
+
+  const handleOpenCandidateWithBilling = (c: Candidate) => {
+    if (!isInternal && boardKey === 'dice') {
+      const key = makeCreditIdempotencyKey(
+        'view',
+        diceAccount?.recruiterId || currentUser?.id || 'anon',
+        c.id
+      );
+      const res = consumeDiceCredits(
+        'Profile View',
+        `${c.name} — ${c.title}`,
+        key
+      );
+      if (!res.ok) return;
+      openCandidateModal(c.id, boardKey);
+      return;
+    }
+    openCandidateModal(c.id, boardKey);
+  };
+
+  const handleDownloadWithBilling = (c: Candidate, fileName: string, format: string) => {
+    if (!isInternal && boardKey === 'dice') {
+      const key = makeCreditIdempotencyKey(
+        'download',
+        diceAccount?.recruiterId || currentUser?.id || 'anon',
+        `${c.id}:${fileName}`
+      );
+      const res = consumeDiceCredits(
+        'Resume Download',
+        `${c.name} — ${fileName}`,
+        key
+      );
+      if (!res.ok) return;
+      recordDownload(c, fileName, format);
+      return;
+    }
+    recordDownload(c, fileName, format);
   };
 
   const handleQuickSubmit = (candId: string) => {
@@ -843,6 +913,8 @@ export function JobBoardSearchPage({
               <span className="ml-auto text-[11px] text-slate-500 font-mono tabular-nums">
                 {isInternal
                   ? 'Internal database · No board credits used'
+                  : boardKey === 'dice' && diceAccount
+                  ? `${getAvailableCredits(diceAccount).toLocaleString()} / ${diceAccount.allocatedCredits.toLocaleString()} Dice credits available (Search: ${diceCreditSettings.searchCost} cr · View: ${diceCreditSettings.profileViewCost} cr · DL: ${diceCreditSettings.resumeDownloadCost} cr)`
                   : `${boardCredits[boardKey]} / 100 view credits remaining`}
               </span>
             </div>
@@ -1017,7 +1089,7 @@ export function JobBoardSearchPage({
                         <div className="flex items-center gap-2 flex-wrap">
                           <button
                             type="button"
-                            onClick={() => openCandidateModal(c.id, boardKey)}
+                            onClick={() => handleOpenCandidateWithBilling(c)}
                             className={`text-sm font-bold text-slate-900 ${isInternal ? 'hover:text-teal-700' : 'hover:text-blue-700'}`}
                           >
                             {c.name}
@@ -1062,14 +1134,14 @@ export function JobBoardSearchPage({
                     <div className="flex items-center gap-2 shrink-0 flex-wrap">
                       <button
                         type="button"
-                        onClick={() => openCandidateModal(c.id, boardKey)}
+                        onClick={() => handleOpenCandidateWithBilling(c)}
                         className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white rounded-xl shadow-xs whitespace-nowrap transition-colors ${accentBtn}`}
                       >
                         <FileText className="w-3.5 h-3.5" /> Open Resume
                       </button>
                       <button
                         type="button"
-                        onClick={() => openCandidateModal(c.id, boardKey)}
+                        onClick={() => handleOpenCandidateWithBilling(c)}
                         className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-slate-200 text-slate-700 rounded-xl hover:bg-slate-50 whitespace-nowrap"
                       >
                         <Eye className="w-3.5 h-3.5" /> Preview
@@ -1077,7 +1149,7 @@ export function JobBoardSearchPage({
                       <button
                         type="button"
                         onClick={() =>
-                          recordDownload(
+                          handleDownloadWithBilling(
                             c,
                             latestResume?.fileName || `${c.name}_Resume.pdf`,
                             latestResume?.format || 'PDF'

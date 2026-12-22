@@ -5,6 +5,7 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
+  Coins,
   DollarSign,
   Edit2,
   FileUp,
@@ -58,6 +59,7 @@ export function AdminOverviewPage() {
     auditLogs,
     departments,
     designations,
+    diceCreditAllocations,
     setActiveSection,
   } = useAts();
 
@@ -96,6 +98,7 @@ export function AdminOverviewPage() {
   ];
 
   const shortcuts = [
+    {title: 'Dice Credit Management', desc: `Manage ${diceCreditAllocations.reduce((s, a) => s + a.allocatedCredits, 0).toLocaleString()} allocated Dice credits across ${diceCreditAllocations.length} recruiters.`, target: 'adm-dice-credits' as const, icon: Coins},
     {title: 'Departments & Designations', desc: `${departments.length} departments & ${designations.length} designations with 9-flag access matrix.`, target: 'adm-designations' as const, icon: Layers},
     {title: 'Approval Workflows', desc: `${pendingApprovals} pending authorization requests across HR, Finance & Security.`, target: 'adm-approvals' as const, icon: ShieldCheck},
     {title: 'Security & Audit Logs', desc: 'Configure MFA, password policy, lockout limits, and review immutable logs.', target: 'adm-security' as const, icon: Lock},
@@ -118,8 +121,15 @@ export function AdminOverviewPage() {
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setActiveSection('adm-employees')}
+              onClick={() => setActiveSection('adm-dice-credits')}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-white text-slate-900 rounded-xl hover:bg-slate-100"
+            >
+              <Coins className="w-3.5 h-3.5" /> Dice Credits
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection('adm-employees')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-white/10 text-white border border-white/20 rounded-xl hover:bg-white/20"
             >
               <UserPlus className="w-3.5 h-3.5" /> Add Employee
             </button>

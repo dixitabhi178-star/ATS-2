@@ -16,6 +16,7 @@ import {
 import {useAts} from '../../context/AtsContext';
 import {AnySectionId} from '../../types/ats';
 import {PageHeader, StatusText, statusTone} from '../shared/UIPrimitives';
+import {TeamDiceCreditOverviewCard} from '../recruitment/DiceCreditWidgets';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
@@ -276,6 +277,9 @@ export function TeamLeadDashboard() {
           )}
         </div>
       </div>
+
+      {/* Team Dice Credit Usage (Read-Only unless Admin grants permission) */}
+      <TeamDiceCreditOverviewCard title="Team Dice Credit Usage" />
     </div>
   );
 }

@@ -17,6 +17,7 @@ import {
 import {useAts} from '../../context/AtsContext';
 import {AnySectionId, JobRequirement} from '../../types/ats';
 import {Modal, PageHeader, StatusText, statusTone} from '../shared/UIPrimitives';
+import {RecruiterDiceCreditCard} from '../recruitment/DiceCreditWidgets';
 import {filterJobsForRole} from '../../utils/jobAssignment';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
@@ -183,6 +184,9 @@ export function RecruiterDashboard() {
           </div>
         }
       />
+
+      {/* Dice Credit Balance Summary */}
+      <RecruiterDiceCreditCard />
 
       {/* 16 Personal Recruitment KPIs */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

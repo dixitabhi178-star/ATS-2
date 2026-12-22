@@ -101,7 +101,49 @@ export type AdminSectionId =
   | 'adm-sessions'
   | 'adm-notifications'
   | 'adm-config'
-  | 'adm-backup';
+  | 'adm-backup'
+  | 'adm-dice-credits'
+  | 'adm-dice-assign'
+  | 'adm-dice-details'
+  | 'adm-dice-usage'
+  | 'adm-dice-transactions'
+  | 'adm-dice-settings'
+  | 'adm-sec-dashboard'
+  | 'adm-sec-user-access'
+  | 'adm-sec-roles'
+  | 'adm-sec-auth'
+  | 'adm-sec-password'
+  | 'adm-sec-mfa'
+  | 'adm-sec-ip'
+  | 'adm-sec-devices'
+  | 'adm-sec-sessions'
+  | 'adm-sec-login-history'
+  | 'adm-sec-failed-logins'
+  | 'adm-sec-lockout'
+  | 'adm-sec-data-access'
+  | 'adm-sec-exports'
+  | 'adm-sec-api'
+  | 'adm-sec-alerts'
+  | 'adm-sec-audit'
+  | 'adm-sec-backup'
+  | 'adm-sec-config'
+  | 'adm-uam-dashboard'
+  | 'adm-uam-users'
+  | 'adm-uam-add-user'
+  | 'adm-uam-assign-role'
+  | 'adm-uam-dept-access'
+  | 'adm-uam-module-perms'
+  | 'adm-uam-page-perms'
+  | 'adm-uam-login-access'
+  | 'adm-uam-ip'
+  | 'adm-uam-devices'
+  | 'adm-uam-sessions'
+  | 'adm-uam-requests'
+  | 'adm-uam-approvals'
+  | 'adm-uam-suspended'
+  | 'adm-uam-inactive'
+  | 'adm-uam-history'
+  | 'adm-uam-reports';
 
 export type AnySectionId =
   | RecruitmentSectionId
@@ -229,10 +271,17 @@ export interface CrmAttachment {
 
 export interface AuditLogEntry {
   id: string;
+  userId?: string;
   module: string;
   action: 'Created' | 'Updated' | 'Deleted' | 'Status Changed' | 'Converted' | 'Approved' | 'Exported' | 'Imported' | 'Bulk Action';
   recordLabel: string;
   actor: string;
+  role?: string;
+  previousValue?: string;
+  newValue?: string;
+  ipAddress?: string;
+  device?: string;
+  result?: 'Success' | 'Failed';
   timestamp: string;
 }
 
@@ -1002,8 +1051,11 @@ export interface ManagedUser {
   failedAttempts?: number;
   lockedUntil?: string;
   passwordUpdatedAt?: string;
+  mustChangePassword?: boolean;
+  loginRestricted?: boolean;
+  deviceStatus?: 'Trusted' | 'Untrusted';
   permissionExceptions?: string[];
-  status: 'Active' | 'Inactive' | 'Terminated' | 'Locked';
+  status: 'Active' | 'Inactive' | 'Suspended' | 'Terminated' | 'Locked';
   lastLogin?: string;
   createdAt: string;
 }
@@ -1220,4 +1272,86 @@ export interface RecruitmentSecurityPolicy {
   ipRestrictionEnabled: boolean;
   allowedIps: string;
   autoRevokeOnExit: boolean;
+}
+
+/* =====================================================================
+ * DICE CREDIT MANAGEMENT TYPES
+ * ===================================================================== */
+export type DiceAllocationType = 'Daily' | 'Weekly' | 'Monthly' | 'Custom';
+export type DiceCreditStatus = 'Active' | 'Inactive' | 'Suspended' | 'Expired';
+export type DiceUsageAction = 'Dice Search' | 'Profile View' | 'Resume Download' | 'Contact Reveal';
+export type DiceTransactionType =
+  | 'Allocation'
+  | 'Increase'
+  | 'Reduction'
+  | 'Monthly Reset'
+  | 'Transfer Out'
+  | 'Transfer In'
+  | 'Usage Deduction'
+  | 'Refund'
+  | 'Validity Extension'
+  | 'Status Change';
+
+export interface DiceCreditAllocation {
+  id: string;
+  recruiterId: string;
+  recruiterName: string;
+  employeeId: string;
+  email?: string;
+  department: string;
+  teamLead: string;
+  allocatedCredits: number;
+  usedCredits: number;
+  allocationType: DiceAllocationType;
+  validFrom: string;
+  validUntil: string;
+  remarks: string;
+  status: DiceCreditStatus;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface DiceCreditUsageEntry {
+  id: string;
+  recruiterId: string;
+  recruiterName: string;
+  employeeId: string;
+  action: DiceUsageAction;
+  queryOrCandidate: string;
+  creditsUsed: number;
+  balanceAfter: number;
+  idempotencyKey: string;
+  timestamp: string;
+  status: 'Completed' | 'Blocked' | 'Refunded';
+}
+
+export interface DiceCreditTransaction {
+  id: string;
+  recruiterId: string;
+  recruiterName: string;
+  employeeId: string;
+  type: DiceTransactionType;
+  credits: number;
+  balanceBefore: number;
+  balanceAfter: number;
+  reason: string;
+  performedBy: string;
+  idempotencyKey?: string;
+  refunded?: boolean;
+  timestamp: string;
+}
+
+export interface DiceCreditSettings {
+  searchCost: number;
+  profileViewCost: number;
+  resumeDownloadCost: number;
+  contactRevealCost: number;
+  enforceCreditCheck: boolean;
+  preventDuplicateDeductions: boolean;
+  lowCreditThresholdPercent: number;
+  autoRenewMonthly: boolean;
+  defaultMonthlyAllocation: number;
+  allowTeamLeadModify: boolean;
+  allowRecManagerModify: boolean;
+  billingRuleNotes: string;
 }
