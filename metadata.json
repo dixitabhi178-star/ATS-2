@@ -1,0 +1,8 @@
+{
+  "name": "Remix SAGES ATS",
+  "description": "Enterprise recruitment ATS and sales CRM platform with 31 role-based dashboards, multi-board candidate sourcing, 17-section resume profiles, pipeline tracking, and full sales operations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
