@@ -17,6 +17,10 @@ import {
 import {useAts} from '../../context/AtsContext';
 import {JOB_BOARDS} from '../../data/roles';
 import {Candidate, CrmAttachment, JobRequirement, ResumeVersion} from '../../types/ats';
+import {
+  evaluateCandidateEligibility,
+  getCandidateWorkAuthTypes,
+} from '../../utils/workAuthorization';
 
 interface CandidateSubmissionModalProps {
   open: boolean;
@@ -128,7 +132,7 @@ export function CandidateSubmissionModal({
 
   const candidate = candidates.find((c) => c.id === selectedCandId) || candidates[0] || null;
 
-  // Compute match score for every requirement sorted descending
+  // Compute match score + eligibility for every requirement sorted descending
   const rankedRequirements = useMemo(() => {
     const candSkillsLower = new Set(
       (candidate ? [...candidate.primarySkills, ...candidate.secondarySkills] : []).map((s) =>
@@ -146,14 +150,41 @@ export function CandidateSubmissionModal({
           99,
           Math.max(48, Math.round((matched.length / total) * 85 + (r.workMode === 'Hybrid' ? 14 : 9)))
         );
-        return {req: r, matchedSkills: matched, matchPct: pct};
+        const eligibility = candidate
+          ? evaluateCandidateEligibility(candidate, r, {
+              location: candLocation || candidate.location,
+            })
+          : null;
+        return {req: r, matchedSkills: matched, matchPct: pct, eligibility};
       })
       .sort((a, b) => b.matchPct - a.matchPct);
-  }, [requirements, candidate]);
+  }, [requirements, candidate, candLocation]);
 
   const selectedRanked =
     rankedRequirements.find((x) => x.req.id === selectedReqId) || rankedRequirements[0];
   const req: JobRequirement | undefined = selectedRanked?.req;
+  const activeEligibility = useMemo(() => {
+    if (!candidate || !req) return null;
+    const baseTypes = getCandidateWorkAuthTypes(candidate);
+    const syncedTypes =
+      candVisaStatus && candVisaStatus !== candidate.workAuthorization
+        ? [
+            candVisaStatus === 'H1-B'
+              ? 'H-1B'
+              : candVisaStatus === 'Green Card'
+              ? 'Green Card (Permanent Resident)'
+              : candVisaStatus === 'OPT/CPT'
+              ? 'F-1 OPT'
+              : candVisaStatus === 'TN Visa'
+              ? 'TN'
+              : candVisaStatus,
+          ]
+        : baseTypes;
+    return evaluateCandidateEligibility(candidate, req, {
+      location: candLocation || candidate.location,
+      workAuthorizationTypes: syncedTypes,
+    });
+  }, [candidate, req, candLocation, candVisaStatus]);
 
   // Contacts for the selected client (hidden from Recruiter if sendClientToRecruiter is false)
   const clientContacts = useMemo(() => {
@@ -467,7 +498,7 @@ export function CandidateSubmissionModal({
                   {rankedRequirements.map((item, idx) => (
                     <option key={item.req.id} value={item.req.id}>
                       {idx === 0 ? '★ Recommended · ' : ''}
-                      {item.req.title} ({item.req.code}) — {isRecruiter && item.req.sendClientToRecruiter === false ? 'Confidential Client' : item.req.client} | {item.req.location} ({item.matchPct}% Match)
+                      {item.req.title} ({item.req.code}) — {isRecruiter && item.req.sendClientToRecruiter === false ? 'Confidential Client' : item.req.client} | {item.req.location} ({item.matchPct}% Skill · {item.eligibility?.overallStatus || 'Check'})
                     </option>
                   ))}
                 </select>
@@ -527,6 +558,88 @@ export function CandidateSubmissionModal({
                     );
                   })}
                 </div>
+
+                {/* Live Candidate Eligibility Matching */}
+                {activeEligibility && (
+                  <div
+                    className={`rounded-xl border p-3.5 space-y-2.5 ${
+                      activeEligibility.overallStatus === 'Eligible'
+                        ? 'bg-emerald-50/70 border-emerald-200'
+                        : activeEligibility.overallStatus === 'Not Eligible'
+                        ? 'bg-rose-50/70 border-rose-200'
+                        : 'bg-amber-50/70 border-amber-200'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <ShieldCheck
+                          className={`w-4 h-4 ${
+                            activeEligibility.overallStatus === 'Eligible'
+                              ? 'text-emerald-600'
+                              : activeEligibility.overallStatus === 'Not Eligible'
+                              ? 'text-rose-600'
+                              : 'text-amber-600'
+                          }`}
+                        />
+                        Candidate Eligibility Matching (Auto-Compared)
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[11px] font-bold text-slate-700">
+                          {activeEligibility.score}% Eligibility Score
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold ${
+                            activeEligibility.overallStatus === 'Eligible'
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : activeEligibility.overallStatus === 'Not Eligible'
+                              ? 'bg-rose-100 text-rose-800 border-rose-300'
+                              : 'bg-amber-100 text-amber-800 border-amber-300'
+                          }`}
+                        >
+                          {activeEligibility.overallStatus}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                      {activeEligibility.criteria.map((c) => (
+                        <div
+                          key={c.key}
+                          className="bg-white border border-slate-200/80 rounded-lg px-2.5 py-2 space-y-0.5"
+                        >
+                          <div className="text-[10px] font-semibold text-slate-500">
+                            {c.label}
+                          </div>
+                          <div
+                            className={`text-[11px] font-bold ${
+                              c.status === 'Match'
+                                ? 'text-emerald-700'
+                                : c.status === 'Mismatch'
+                                ? 'text-rose-700'
+                                : 'text-amber-700'
+                            }`}
+                          >
+                            {c.summary}
+                          </div>
+                          <div className="text-[10px] text-slate-500 leading-snug">
+                            {c.detail}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    {activeEligibility.warnings.length > 0 && (
+                      <div className="space-y-1">
+                        {activeEligibility.warnings.map((w, idx) => (
+                          <div
+                            key={idx}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-100/80 border border-amber-200 text-[10px] font-medium text-amber-900"
+                          >
+                            {w}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </section>
 

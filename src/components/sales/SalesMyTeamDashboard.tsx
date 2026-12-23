@@ -14,6 +14,14 @@ import {
 import {useAts} from '../../context/AtsContext';
 import {SALES_ROLES} from '../../data/roles';
 import {EmptyState, PageHeader} from '../shared/UIPrimitives';
+import {
+  filterSalesClients,
+  filterSalesInvoices,
+  filterSalesJobs,
+  filterSalesLeads,
+  filterSalesMeetings,
+  filterSalesProposals,
+} from '../../utils/salesAccessControl';
 
 export type SalesTeamDashboardTab =
   | 'total'
@@ -56,18 +64,57 @@ function loadTargets(): Record<string, number> {
 
 export function SalesMyTeamDashboard({activeTab}: {activeTab: SalesTeamDashboardTab}) {
   const {
-    managedUsers,
-    leads,
-    clients,
-    meetings,
-    proposals,
-    invoices,
-    requirements,
+    managedUsers: allManagedUsers,
+    leads: allLeads,
+    clients: allClients,
+    meetings: allMeetings,
+    proposals: allProposals,
+    invoices: allInvoices,
+    requirements: allRequirements,
+    currentUser,
+    accessProfile,
     updateManagedUser,
     updateRequirement,
     updateProposalStatus,
     notify,
   } = useAts();
+  const scope = accessProfile.salesScope;
+  const managedUsers = useMemo(
+    () =>
+      allManagedUsers.filter(
+        (u) =>
+          u.department === 'Sales' &&
+          (scope.tier === 'admin' ||
+            scope.isGenericDemoManager ||
+            scope.authorizedUserNames.has(u.name.trim().toLowerCase()) ||
+            scope.authorizedUserIds.has(u.id))
+      ),
+    [allManagedUsers, scope]
+  );
+  const clients = useMemo(
+    () => filterSalesClients(allClients, currentUser, allManagedUsers),
+    [allClients, currentUser, allManagedUsers]
+  );
+  const leads = useMemo(
+    () => filterSalesLeads(allLeads, scope),
+    [allLeads, scope]
+  );
+  const meetings = useMemo(
+    () => filterSalesMeetings(allMeetings, clients, scope),
+    [allMeetings, clients, scope]
+  );
+  const proposals = useMemo(
+    () => filterSalesProposals(allProposals, clients, scope),
+    [allProposals, clients, scope]
+  );
+  const invoices = useMemo(
+    () => filterSalesInvoices(allInvoices, clients, scope),
+    [allInvoices, clients, scope]
+  );
+  const requirements = useMemo(
+    () => filterSalesJobs(allRequirements, clients, scope),
+    [allRequirements, clients, scope]
+  );
 
   const [search, setSearch] = useState('');
   const [targets, setTargets] = useState<Record<string, number>>(() => loadTargets());

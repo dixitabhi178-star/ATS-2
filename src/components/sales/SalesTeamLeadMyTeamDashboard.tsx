@@ -14,6 +14,14 @@ import {
 import {useAts} from '../../context/AtsContext';
 import {SALES_EXECUTIVES} from '../../data/jobManagementDefaults';
 import {EmptyState, PageHeader} from '../shared/UIPrimitives';
+import {
+  filterSalesClients,
+  filterSalesFollowUps,
+  filterSalesInvoices,
+  filterSalesLeads,
+  filterSalesMeetings,
+  filterSalesProposals,
+} from '../../utils/salesAccessControl';
 
 export type SalesTeamLeadTab =
   | 'overview'
@@ -52,16 +60,55 @@ export function SalesTeamLeadMyTeamDashboard({
 }) {
   const {
     currentUser,
-    managedUsers,
-    leads,
-    clients,
-    meetings,
-    proposals,
-    invoices,
-    followUps,
+    managedUsers: allManagedUsers,
+    leads: allLeads,
+    clients: allClients,
+    meetings: allMeetings,
+    proposals: allProposals,
+    invoices: allInvoices,
+    followUps: allFollowUps,
+    accessProfile,
     addFollowUp,
     notify,
   } = useAts();
+  const scope = accessProfile.salesScope;
+  const managedUsers = useMemo(
+    () =>
+      allManagedUsers.filter(
+        (u) =>
+          u.department === 'Sales' &&
+          (scope.tier === 'admin' ||
+            scope.isGenericDemoLead ||
+            scope.isGenericDemoManager ||
+            scope.authorizedUserNames.has(u.name.trim().toLowerCase()) ||
+            scope.authorizedUserIds.has(u.id))
+      ),
+    [allManagedUsers, scope]
+  );
+  const clients = useMemo(
+    () => filterSalesClients(allClients, currentUser, allManagedUsers),
+    [allClients, currentUser, allManagedUsers]
+  );
+  const leads = useMemo(
+    () => filterSalesLeads(allLeads, scope),
+    [allLeads, scope]
+  );
+  const meetings = useMemo(
+    () => filterSalesMeetings(allMeetings, clients, scope),
+    [allMeetings, clients, scope]
+  );
+  const proposals = useMemo(
+    () => filterSalesProposals(allProposals, clients, scope),
+    [allProposals, clients, scope]
+  );
+  const invoices = useMemo(
+    () => filterSalesInvoices(allInvoices, clients, scope),
+    [allInvoices, clients, scope]
+  );
+  const followUps = useMemo(
+    () => filterSalesFollowUps(allFollowUps, clients, scope),
+    [allFollowUps, clients, scope]
+  );
 
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string>('');

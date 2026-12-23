@@ -108,13 +108,15 @@ export const SALES_NAV_ITEMS: NavDef[] = [
 export const CLIENT_MGMT_SUBNAV: NavDef[] = [
   {id: 'cm-all-clients', label: 'All Clients', icon: Building2},
   {id: 'cm-add-client', label: 'Add New Client', icon: Plus},
-  {id: 'cm-contacts', label: 'Client Contacts (POC)', icon: Users},
+  {id: 'cm-contacts', label: 'Client Contacts / POC', icon: Users},
+  {id: 'cm-follow-ups', label: 'Client Follow-ups', icon: CalendarClock},
   {id: 'cm-job-orders', label: 'Client Job Orders', icon: Briefcase},
   {id: 'cm-submissions', label: 'Client Submissions', icon: Send},
   {id: 'cm-interviews', label: 'Client Interviews', icon: Video},
   {id: 'cm-offers', label: 'Client Offers', icon: FileSignature},
   {id: 'cm-placements', label: 'Client Placements', icon: UserCheck},
   {id: 'cm-activities', label: 'Client Activities', icon: Activity},
+  {id: 'cm-history', label: 'Client History', icon: History},
   {id: 'cm-documents', label: 'Client Documents', icon: FileText},
   {id: 'cm-notes', label: 'Client Notes', icon: ClipboardList},
   {id: 'cm-reports', label: 'Client Reports', icon: BarChart3},
@@ -1861,8 +1863,9 @@ export function AppShell({children}: {children: React.ReactNode}) {
                 <div className="text-xs font-semibold text-slate-900 whitespace-nowrap">
                   {currentUser.name}
                 </div>
-                <div className="text-[11px] text-slate-500 whitespace-nowrap max-w-[160px] truncate">
+                <div className="text-[11px] text-slate-500 whitespace-nowrap max-w-[210px] truncate">
                   {currentUser.role}
+                  {currentUser.location ? ` · ${currentUser.location}` : ''}
                 </div>
               </div>
             </div>

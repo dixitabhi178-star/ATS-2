@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useMemo, useState} from 'react';
 import {Download, Plus, Printer} from 'lucide-react';
 import {SalesSectionId} from '../../types/ats';
 import {SALES_ROLES} from '../../data/roles';
@@ -29,6 +29,14 @@ import {
   SalesTeamLeadMyTeamDashboard,
   SalesTeamLeadTab,
 } from './SalesTeamLeadMyTeamDashboard';
+import {
+  filterSalesClients,
+  filterSalesFollowUps,
+  filterSalesInvoices,
+  filterSalesLeads,
+  filterSalesMeetings,
+  filterSalesProposals,
+} from '../../utils/salesAccessControl';
 
 const SALES_REPORT_TYPES = [
   'Daily Sales Report',
@@ -50,12 +58,14 @@ const moneyFmt = (n: number) => `$${Math.round(n || 0).toLocaleString()}`;
 export function SalesWorkspace({section}: {section: SalesSectionId}) {
   const {
     currentUser,
-    leads,
-    clients,
-    followUps,
-    proposals,
-    invoices,
-    meetings,
+    managedUsers,
+    accessProfile,
+    leads: allLeads,
+    clients: allClients,
+    followUps: allFollowUps,
+    proposals: allProposals,
+    invoices: allInvoices,
+    meetings: allMeetings,
     addFollowUp,
     updateFollowUp,
     addProposal,
@@ -65,6 +75,31 @@ export function SalesWorkspace({section}: {section: SalesSectionId}) {
     setActiveSection,
     notify,
   } = useAts();
+
+  const clients = useMemo(
+    () => filterSalesClients(allClients, currentUser, managedUsers),
+    [allClients, currentUser, managedUsers]
+  );
+  const leads = useMemo(
+    () => filterSalesLeads(allLeads, accessProfile.salesScope),
+    [allLeads, accessProfile.salesScope]
+  );
+  const followUps = useMemo(
+    () => filterSalesFollowUps(allFollowUps, clients, accessProfile.salesScope),
+    [allFollowUps, clients, accessProfile.salesScope]
+  );
+  const proposals = useMemo(
+    () => filterSalesProposals(allProposals, clients, accessProfile.salesScope),
+    [allProposals, clients, accessProfile.salesScope]
+  );
+  const invoices = useMemo(
+    () => filterSalesInvoices(allInvoices, clients, accessProfile.salesScope),
+    [allInvoices, clients, accessProfile.salesScope]
+  );
+  const meetings = useMemo(
+    () => filterSalesMeetings(allMeetings, clients, accessProfile.salesScope),
+    [allMeetings, clients, accessProfile.salesScope]
+  );
 
   // Meetings modal state
   const [meetingModal, setMeetingModal] = useState(false);
@@ -836,8 +871,17 @@ export function SalesWorkspace({section}: {section: SalesSectionId}) {
       );
     }
 
-    // sales-team-performance (computed strictly from live state)
-    const repRows = SALES_ROLES.map((r) => {
+    // sales-team-performance (computed strictly from authorized live state)
+    const visibleSalesRoles =
+      accessProfile.isAdmin ||
+      accessProfile.salesScope.isGenericDemoManager ||
+      accessProfile.salesScope.isGenericDemoLead
+        ? SALES_ROLES
+        : SALES_ROLES.filter((r) =>
+            accessProfile.salesScope.authorizedUserNames.has(r.name.trim().toLowerCase()) ||
+            accessProfile.salesScope.authorizedUserIds.has(r.id)
+          );
+    const repRows = visibleSalesRoles.map((r) => {
       const repLeads = leads.filter((l) => l.owner === r.name);
       const repMtgs = meetings.filter((m) => m.owner === r.name);
       const repProps = proposals.filter((p) => p.owner === r.name);

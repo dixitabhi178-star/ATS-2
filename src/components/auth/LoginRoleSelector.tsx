@@ -5,15 +5,22 @@ import {
   Building2,
   Layers,
   Lock,
+  MapPin,
   Users,
 } from 'lucide-react';
-import {ALL_ROLES, RECRUITMENT_ROLES, SALES_ROLES} from '../../data/roles';
+import {
+  ALL_ROLES,
+  DEMO_TEAM_LOGINS,
+  RECRUITMENT_ROLES,
+  SALES_ROLES,
+} from '../../data/roles';
 import {useAts} from '../../context/AtsContext';
 import {Avatar} from '../shared/UIPrimitives';
 
 export function LoginRoleSelector() {
   const {loginAsRole, loginWithCredentials} = useAts();
   const [team, setTeam] = useState<'All' | 'Recruitment' | 'Sales'>('All');
+  const [locationFilter, setLocationFilter] = useState<'All' | 'USA' | 'Canada' | 'India'>('All');
   const [selectedEmail, setSelectedEmail] = useState(ALL_ROLES[0].email);
   const [password, setPassword] = useState('demo-access');
   const [mfaRequired, setMfaRequired] = useState(false);
@@ -26,10 +33,37 @@ export function LoginRoleSelector() {
     return ALL_ROLES;
   }, [team]);
 
+  const filteredTeamLogins = useMemo(() => {
+    return DEMO_TEAM_LOGINS.filter((member) => {
+      if (team !== 'All' && member.department !== team) return false;
+      if (locationFilter !== 'All' && member.country !== locationFilter) return false;
+      return true;
+    });
+  }, [team, locationFilter]);
+
+  const selectedTeamMember =
+    DEMO_TEAM_LOGINS.find((m) => m.email.toLowerCase() === selectedEmail.trim().toLowerCase()) ||
+    null;
+
   const selectedRole =
-    ALL_ROLES.find((r) => r.email.toLowerCase() === selectedEmail.trim().toLowerCase()) ||
+    (selectedTeamMember
+      ? ALL_ROLES.find((r) => r.id === selectedTeamMember.roleId)
+      : ALL_ROLES.find((r) => r.email.toLowerCase() === selectedEmail.trim().toLowerCase())) ||
     filteredRoles[0] ||
     ALL_ROLES[0];
+
+  const handleInstantTeamLogin = (email: string) => {
+    setSelectedEmail(email);
+    setPassword('demo-access');
+    setLoginError('');
+    const result = loginWithCredentials(email, 'demo-access');
+    if (result.requireMfa) {
+      setMfaRequired(true);
+      setLoginError(result.error || '');
+    } else if (!result.ok) {
+      setLoginError(result.error || 'Unable to sign in.');
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,7 +109,11 @@ export function LoginRoleSelector() {
 
         <button
           type="button"
-          onClick={() => loginAsRole(selectedRole.id)}
+          onClick={() =>
+            selectedTeamMember
+              ? handleInstantTeamLogin(selectedTeamMember.email)
+              : loginAsRole(selectedRole.id)
+          }
           className="px-4 py-2 text-xs font-semibold bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
         >
           Open Workspace
@@ -102,19 +140,26 @@ export function LoginRoleSelector() {
             <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3">
               <div className="flex items-center gap-3">
                 <Avatar
-                  initials={selectedRole.initials}
-                  src={selectedRole.avatarUrl}
-                  alt={selectedRole.name}
+                  initials={selectedTeamMember ? selectedTeamMember.initials : selectedRole.initials}
+                  src={selectedTeamMember ? undefined : selectedRole.avatarUrl}
+                  alt={selectedTeamMember ? selectedTeamMember.name : selectedRole.name}
                   size="lg"
                   tone={selectedRole.department === 'Sales' ? 'emerald' : 'indigo'}
                 />
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-slate-900 truncate">
-                    {selectedRole.role}
+                    {selectedTeamMember ? selectedTeamMember.name : selectedRole.role}
                   </div>
-                  <div className="text-xs text-slate-600 truncate">{selectedRole.team}</div>
-                  <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                    {selectedRole.department} · {selectedRole.tier}
+                  <div className="text-xs text-slate-600 truncate">
+                    {selectedTeamMember ? selectedTeamMember.role : selectedRole.team}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate mt-0.5 flex items-center gap-1">
+                    <MapPin className="w-3 h-3 shrink-0" />
+                    <span>
+                      {selectedTeamMember
+                        ? `${selectedTeamMember.location} · ${selectedTeamMember.timeZone}`
+                        : selectedRole.location || 'New York, NY (USA)'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -195,7 +240,11 @@ export function LoginRoleSelector() {
                     : 'bg-blue-600 hover:bg-blue-700'
                 }`}
               >
-                <span>{mfaRequired ? 'Verify MFA & Sign In' : `Login as ${selectedRole.role}`}</span>
+                <span>
+                  {mfaRequired
+                    ? 'Verify MFA & Sign In'
+                    : `Login as ${selectedTeamMember ? selectedTeamMember.name : selectedRole.role}`}
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
@@ -310,7 +359,10 @@ export function LoginRoleSelector() {
 
                     <div className="space-y-1">
                       <div className="text-xs font-mono text-slate-600 truncate">{r.email}</div>
-                      <div className="text-[11px] text-slate-500 truncate">{r.team}</div>
+                      <div className="text-[11px] text-slate-500 truncate flex items-center gap-1">
+                        <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span className="truncate">{r.location || 'New York, NY (USA)'}</span>
+                      </div>
                     </div>
 
                     <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
@@ -330,6 +382,109 @@ export function LoginRoleSelector() {
                   </button>
                 );
               })}
+            </div>
+
+            {/* Named Team Demo Logins with Locations */}
+            <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Team Demo Logins with Locations ({filteredTeamLogins.length})
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Password for all demo accounts: <span className="font-mono font-semibold text-slate-700">demo-access</span>
+                  </p>
+                </div>
+                <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start sm:self-auto">
+                  {(['All', 'USA', 'Canada', 'India'] as const).map((loc) => {
+                    const active = locationFilter === loc;
+                    return (
+                      <button
+                        key={loc}
+                        type="button"
+                        onClick={() => setLocationFilter(loc)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {loc === 'All' ? 'All Locations' : loc}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                {filteredTeamLogins.map((member) => {
+                  const isSales = member.department === 'Sales';
+                  const isSelected = selectedEmail.toLowerCase() === member.email.toLowerCase();
+                  return (
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() => setSelectedEmail(member.email)}
+                      onDoubleClick={() => handleInstantTeamLogin(member.email)}
+                      className={`text-left border rounded-xl p-4 transition-colors flex flex-col gap-2.5 ${
+                        isSelected
+                          ? isSales
+                            ? 'bg-teal-50/40 border-teal-600 ring-2 ring-teal-500/15'
+                            : 'bg-blue-50/40 border-blue-600 ring-2 ring-blue-500/15'
+                          : 'bg-slate-50/40 border-slate-200 hover:border-slate-300 hover:bg-white'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <Avatar
+                          initials={member.initials}
+                          alt={member.name}
+                          size="sm"
+                          tone={isSales ? 'emerald' : 'indigo'}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-bold text-slate-900 truncate">
+                            {member.name}
+                          </div>
+                          <div className="text-[11px] font-medium text-slate-600 truncate">
+                            {member.role}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 text-[11px]">
+                        <div className="flex items-center gap-1.5 font-medium text-slate-700">
+                          <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span className="truncate">{member.location}</span>
+                          <span className="ml-auto font-mono text-[10px] text-slate-500 shrink-0">
+                            {member.timeZone}
+                          </span>
+                        </div>
+                        <div className="font-mono text-slate-500 truncate">{member.email}</div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between text-[11px]">
+                        <span className="text-slate-500">{member.department}</span>
+                        <span
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleInstantTeamLogin(member.email);
+                          }}
+                          className={`font-semibold whitespace-nowrap ${
+                            isSales ? 'text-teal-700 hover:underline' : 'text-blue-700 hover:underline'
+                          }`}
+                        >
+                          Login →
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              {filteredTeamLogins.length === 0 && (
+                <div className="text-center py-6 text-xs text-slate-500">
+                  No demo team logins match the selected department and location filter.
+                </div>
+              )}
             </div>
           </section>
         </div>

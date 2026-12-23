@@ -35,13 +35,15 @@ export function RecruiterMyJobsPage() {
     [requirements, jobAssignments]
   );
 
-  // Generic demo recruiter login displays Priya Singh (REC001) + exact user-name matches
+  // Each named recruiter sees their own assigned jobs; generic recruiter demo account previews Priya Singh (REC001)
   const myAssignments = useMemo(() => {
     const uName = (currentUser?.name || '').toLowerCase();
+    const isGenericRecruiter =
+      currentUser?.email?.toLowerCase() === 'recruiter@sages-demo.com';
     return jobAssignments.filter(
       (a) =>
         a.recruiterName.toLowerCase() === uName ||
-        (currentUser?.id === 'recruiter' && a.recruiterId === 'rec-001')
+        (isGenericRecruiter && a.recruiterId === 'rec-001')
     );
   }, [jobAssignments, currentUser]);
 

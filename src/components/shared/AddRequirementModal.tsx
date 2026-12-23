@@ -23,6 +23,18 @@ import {
 import {useAts} from '../../context/AtsContext';
 import {RECRUITMENT_ROLES} from '../../data/roles';
 import {JobRequirement} from '../../types/ats';
+import {
+  DEFAULT_WORK_AUTH_BY_COUNTRY,
+  HIRING_COUNTRIES,
+  HiringCountry,
+  INDIA_OCI_NOTICE,
+  WORK_AUTH_BY_COUNTRY,
+  normalizeCountryValue,
+} from '../../utils/workAuthorization';
+import {
+  filterAuthorizedClients,
+  resolveClientRoleTier,
+} from '../../utils/clientAccessControl';
 
 interface AddRequirementModalProps {
   open: boolean;
@@ -86,22 +98,130 @@ const US_STATES_DATA: Record<string, {tz: string; iana: string; cities: string[]
   Wyoming: {tz: 'Mountain Time (MT)', iana: 'America/Denver', cities: ['Cheyenne', 'Casper', 'Laramie'], zip: '82001'},
 };
 
-const ALL_US_STATES = Object.keys(US_STATES_DATA).sort();
+type SupportedCountry = 'United States' | 'India' | 'Canada' | 'Other';
 
-const VISA_ELIGIBILITY_OPTIONS = [
-  'US Citizen',
-  'Green Card',
-  'EAD',
-  'H-1B',
-  'H-1B Transfer',
-  'L2 EAD',
-  'F-1 OPT',
-  'F-1 STEM OPT',
-  'CPT',
-  'TN Visa',
-  'Other',
-  'No Specific Restriction',
-] as const;
+const INDIA_STATES_DATA: Record<string, {tz: string; iana: string; cities: string[]; zip: string}> = {
+  'Andhra Pradesh': {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Visakhapatnam', 'Vijayawada', 'Guntur', 'Tirupati'], zip: '530001'},
+  Assam: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Guwahati', 'Silchar', 'Dibrugarh'], zip: '781001'},
+  Bihar: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Patna', 'Gaya', 'Bhagalpur'], zip: '800001'},
+  Chandigarh: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Chandigarh'], zip: '160001'},
+  Chhattisgarh: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Raipur', 'Bhilai', 'Bilaspur'], zip: '492001'},
+  Delhi: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['New Delhi', 'Dwarka', 'Saket', 'Rohini'], zip: '110001'},
+  Goa: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Panaji', 'Margao', 'Vasco da Gama'], zip: '403001'},
+  Gujarat: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Ahmedabad', 'Surat', 'Vadodara', 'Gandhinagar', 'Rajkot'], zip: '380001'},
+  Haryana: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Gurugram', 'Faridabad', 'Chandigarh', 'Panipat'], zip: '122001'},
+  'Himachal Pradesh': {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Shimla', 'Dharamshala', 'Solan'], zip: '171001'},
+  Jharkhand: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Ranchi', 'Jamshedpur', 'Dhanbad'], zip: '834001'},
+  Karnataka: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Bengaluru', 'Mysuru', 'Mangaluru', 'Hubballi'], zip: '560001'},
+  Kerala: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Kochi', 'Thiruvananthapuram', 'Kozhikode', 'Thrissur'], zip: '682001'},
+  'Madhya Pradesh': {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Indore', 'Bhopal', 'Gwalior', 'Jabalpur'], zip: '452001'},
+  Maharashtra: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Mumbai', 'Pune', 'Nagpur', 'Navi Mumbai', 'Thane'], zip: '400001'},
+  Odisha: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Bhubaneswar', 'Cuttack', 'Rourkela'], zip: '751001'},
+  Punjab: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Mohali', 'Chandigarh', 'Ludhiana', 'Amritsar'], zip: '160055'},
+  Rajasthan: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Jaipur', 'Udaipur', 'Jodhpur', 'Kota'], zip: '302001'},
+  'Tamil Nadu': {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Chennai', 'Coimbatore', 'Madurai', 'Tiruchirappalli'], zip: '600001'},
+  Telangana: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Hyderabad', 'Warangal', 'Secunderabad'], zip: '500001'},
+  'Uttar Pradesh': {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Noida', 'Lucknow', 'Greater Noida', 'Kanpur', 'Ghaziabad'], zip: '201301'},
+  Uttarakhand: {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Dehradun', 'Haridwar', 'Haldwani'], zip: '248001'},
+  'West Bengal': {tz: 'India Standard Time (IST)', iana: 'Asia/Kolkata', cities: ['Kolkata', 'Salt Lake', 'Howrah', 'Siliguri'], zip: '700001'},
+};
+
+const CANADA_PROVINCES_DATA: Record<string, {tz: string; iana: string; cities: string[]; zip: string}> = {
+  Alberta: {tz: 'Mountain Time (MT)', iana: 'America/Edmonton', cities: ['Calgary', 'Edmonton', 'Red Deer', 'Lethbridge'], zip: 'T2P 1J9'},
+  'British Columbia': {tz: 'Pacific Time (PT)', iana: 'America/Vancouver', cities: ['Vancouver', 'Victoria', 'Burnaby', 'Surrey', 'Kelowna'], zip: 'V6B 1A1'},
+  Manitoba: {tz: 'Central Time (CT)', iana: 'America/Winnipeg', cities: ['Winnipeg', 'Brandon', 'Steinbach'], zip: 'R3C 0V8'},
+  'New Brunswick': {tz: 'Atlantic Time (AT)', iana: 'America/Moncton', cities: ['Moncton', 'Fredericton', 'Saint John'], zip: 'E1C 1G2'},
+  'Newfoundland and Labrador': {tz: 'Newfoundland Time (NT)', iana: 'America/St_Johns', cities: ["St. John's", 'Corner Brook', 'Mount Pearl'], zip: 'A1C 5R7'},
+  'Northwest Territories': {tz: 'Mountain Time (MT)', iana: 'America/Yellowknife', cities: ['Yellowknife', 'Hay River'], zip: 'X1A 2P3'},
+  'Nova Scotia': {tz: 'Atlantic Time (AT)', iana: 'America/Halifax', cities: ['Halifax', 'Dartmouth', 'Sydney'], zip: 'B3J 3K9'},
+  Nunavut: {tz: 'Eastern Time (ET)', iana: 'America/Iqaluit', cities: ['Iqaluit', 'Rankin Inlet'], zip: 'X0A 0H0'},
+  Ontario: {tz: 'Eastern Time (ET)', iana: 'America/Toronto', cities: ['Toronto', 'Ottawa', 'Mississauga', 'Brampton', 'Waterloo', 'Hamilton'], zip: 'M5V 2T6'},
+  'Prince Edward Island': {tz: 'Atlantic Time (AT)', iana: 'America/Halifax', cities: ['Charlottetown', 'Summerside'], zip: 'C1A 4A4'},
+  Quebec: {tz: 'Eastern Time (ET)', iana: 'America/Toronto', cities: ['Montreal', 'Quebec City', 'Laval', 'Gatineau'], zip: 'H2Y 1C6'},
+  Saskatchewan: {tz: 'Central Standard Time (CST)', iana: 'America/Regina', cities: ['Saskatoon', 'Regina', 'Prince Albert'], zip: 'S4P 3Y2'},
+  Yukon: {tz: 'Mountain Standard Time (MST)', iana: 'America/Whitehorse', cities: ['Whitehorse', 'Dawson City'], zip: 'Y1A 2B5'},
+};
+
+const COUNTRY_CONFIG: Record<
+  SupportedCountry,
+  {
+    code: string;
+    defaultState: string;
+    stateLabel: string;
+    stateValidationName: string;
+    postalLabel: string;
+    tzLabel: string;
+    locationHeading: string;
+    additionalPlaceholder: string;
+    states: Record<string, {tz: string; iana: string; cities: string[]; zip: string}>;
+  }
+> = {
+  'United States': {
+    code: 'US',
+    defaultState: 'New York',
+    stateLabel: 'State (All 50 US States)',
+    stateValidationName: 'US State',
+    postalLabel: 'US ZIP Code',
+    tzLabel: 'US Time Zone (Auto)',
+    locationHeading: 'Job Location, Work Mode & Time Zone (DST-Aware)',
+    additionalPlaceholder: 'Boston, MA',
+    states: US_STATES_DATA,
+  },
+  India: {
+    code: 'IN',
+    defaultState: 'Karnataka',
+    stateLabel: 'State / UT (India)',
+    stateValidationName: 'State',
+    postalLabel: 'PIN Code',
+    tzLabel: 'India Time Zone (Auto)',
+    locationHeading: 'Job Location, Work Mode & Time Zone (India)',
+    additionalPlaceholder: 'Pune, Maharashtra',
+    states: INDIA_STATES_DATA,
+  },
+  Canada: {
+    code: 'CA',
+    defaultState: 'Ontario',
+    stateLabel: 'Province / Territory (Canada)',
+    stateValidationName: 'Province',
+    postalLabel: 'Postal Code',
+    tzLabel: 'Canada Time Zone (Auto)',
+    locationHeading: 'Job Location, Work Mode & Time Zone (DST-Aware)',
+    additionalPlaceholder: 'Vancouver, BC',
+    states: CANADA_PROVINCES_DATA,
+  },
+  Other: {
+    code: 'GL',
+    defaultState: 'International',
+    stateLabel: 'State / Region / Province',
+    stateValidationName: 'Region',
+    postalLabel: 'Postal Code',
+    tzLabel: 'Time Zone (Auto)',
+    locationHeading: 'Job Location, Work Mode & Time Zone (International)',
+    additionalPlaceholder: 'London, UK',
+    states: {
+      International: {tz: 'Coordinated Universal Time (UTC)', iana: 'UTC', cities: ['Remote / Global', 'London', 'Singapore', 'Sydney', 'Dubai', 'Berlin'], zip: '00000'},
+      Europe: {tz: 'Central European Time (CET)', iana: 'Europe/Berlin', cities: ['Berlin', 'Amsterdam', 'Dublin', 'London', 'Paris'], zip: '10115'},
+      'Asia-Pacific': {tz: 'Singapore Time (SGT)', iana: 'Asia/Singapore', cities: ['Singapore', 'Sydney', 'Melbourne', 'Tokyo'], zip: '018956'},
+      'Middle East': {tz: 'Gulf Standard Time (GST)', iana: 'Asia/Dubai', cities: ['Dubai', 'Abu Dhabi', 'Riyadh', 'Doha'], zip: '00000'},
+    },
+  },
+};
+
+const SUPPORTED_COUNTRIES: SupportedCountry[] = ['United States', 'Canada', 'India', 'Other'];
+
+const COUNTRY_TO_HIRING: Record<SupportedCountry, HiringCountry> = {
+  'United States': 'USA',
+  Canada: 'Canada',
+  India: 'India',
+  Other: 'Other',
+};
+
+const HIRING_TO_COUNTRY: Record<HiringCountry, SupportedCountry> = {
+  USA: 'United States',
+  Canada: 'Canada',
+  India: 'India',
+  Other: 'Other',
+};
 
 const APPROVAL_MANAGERS = [
   {name: 'Daniel Foster', email: 'daniel.foster@sages-demo.com'},
@@ -169,7 +289,7 @@ export function AddRequirementModal({
   const [jobCode, setJobCode] = useState('JOB-US-2026-00003');
 
   // Step 1: Client Information
-  const [sendClientToRecruiter, setSendClientToRecruiter] = useState(true);
+  const [sendClientToRecruiter, setSendClientToRecruiter] = useState(false);
   const [selectedClientId, setSelectedClientId] = useState('');
   const [clientDropdownOpen, setClientDropdownOpen] = useState(false);
   const [clientSearch, setClientSearch] = useState('');
@@ -217,15 +337,16 @@ export function AddRequirementModal({
   );
   const [booleanEdited, setBooleanEdited] = useState(false);
 
-  // Step 2: US Location, Contract & Visa
-  const [usState, setUsState] = useState('Texas');
-  const [usCity, setUsCity] = useState('Houston');
-  const [zipCode, setZipCode] = useState('77002');
+  // Step 2: Location, Contract & Visa
+  const [country, setCountry] = useState<SupportedCountry>('United States');
+  const [usState, setUsState] = useState('New York');
+  const [usCity, setUsCity] = useState('New York City');
+  const [zipCode, setZipCode] = useState('10001');
   const [workMode, setWorkMode] = useState<JobRequirement['workMode']>('Hybrid');
   const [relocationRequired, setRelocationRequired] = useState<'No' | 'Yes'>('No');
   const [travelRequired, setTravelRequired] = useState<'No' | 'Yes'>('No');
   const [travelPct, setTravelPct] = useState('0');
-  const [streetAddress, setStreetAddress] = useState('1200 Smith St, Suite 400, Houston, TX');
+  const [streetAddress, setStreetAddress] = useState('1200 Avenue of the Americas, Suite 400, New York City, NY');
   const [extraLocations, setExtraLocations] = useState<string[]>([]);
 
   const [employmentBase, setEmploymentBase] = useState<'Contract' | 'Full-Time' | 'Contract-to-Hire'>('Contract');
@@ -235,7 +356,8 @@ export function AddRequirementModal({
   const [extensionPossibility, setExtensionPossibility] = useState<'Yes' | 'No'>('Yes');
   const [contractStatus, setContractStatus] = useState<'Open' | 'On Hold' | 'Closed'>('Open');
 
-  const [visaAllowed, setVisaAllowed] = useState<string[]>(['US Citizen', 'Green Card']);
+  const [hiringCountry, setHiringCountry] = useState<HiringCountry>('USA');
+  const [visaAllowed, setVisaAllowed] = useState<string[]>([...DEFAULT_WORK_AUTH_BY_COUNTRY.USA]);
   const [sponsorshipAvailable, setSponsorshipAvailable] = useState<'No' | 'Yes'>('No');
   const [h1bTransfer, setH1bTransfer] = useState<'Yes' | 'No'>('Yes');
   const [optAccepted, setOptAccepted] = useState<'No' | 'Yes'>('No');
@@ -286,8 +408,9 @@ export function AddRequirementModal({
     if (!open) return;
     const seq = String(requirements.length + 1).padStart(5, '0');
     setReqCode(`REQ-2026-${seq}`);
-    setJobCode(`JOB-US-2026-${seq}`);
+    setJobCode(`JOB-${COUNTRY_CONFIG[country].code}-2026-${seq}`);
     setStep(1);
+    setSendClientToRecruiter(false);
     setApprovalRequired(defaultApprovalMode === 'auto' ? 'No' : 'Yes');
     setManagerApprovalStatus(defaultApprovalMode === 'auto' ? 'Approved' : 'Pending');
     setApprovalDateTime(formatApprovalTimestamp());
@@ -400,20 +523,29 @@ export function AddRequirementModal({
     }
   }, [title, primarySkills, booleanEdited]);
 
+  const authorizedClients = useMemo(() => {
+    const tier = resolveClientRoleTier(currentUser);
+    if (tier === 'admin') return clients;
+    return filterAuthorizedClients(clients, currentUser, managedUsers);
+  }, [clients, currentUser, managedUsers]);
+
   const filteredClients = useMemo(() => {
     const q = clientSearch.trim().toLowerCase();
-    const activeList = clients.filter((c) => c.status !== 'Blacklisted');
+    const activeList = authorizedClients.filter((c) => c.status !== 'Blacklisted');
     if (!q) return activeList;
     return activeList.filter((c) =>
       `${c.companyName} ${c.clientCode || ''} ${c.industry || ''}`
         .toLowerCase()
         .includes(q)
     );
-  }, [clients, clientSearch]);
+  }, [authorizedClients, clientSearch]);
 
   const selectedClient = useMemo(
-    () => (selectedClientId ? clients.find((c) => c.id === selectedClientId) || null : null),
-    [clients, selectedClientId]
+    () =>
+      selectedClientId
+        ? authorizedClients.find((c) => c.id === selectedClientId) || null
+        : null,
+    [authorizedClients, selectedClientId]
   );
 
   // Load all contacts belonging to the selected client (Client Management POCs + fallback primary contact)
@@ -496,7 +628,12 @@ export function AddRequirementModal({
     });
   }, [selectedClient, clientContacts]);
 
-  const stateMeta = US_STATES_DATA[usState] || US_STATES_DATA.Texas;
+  const countryMeta = COUNTRY_CONFIG[country];
+  const availableStates = useMemo(() => Object.keys(countryMeta.states).sort(), [countryMeta]);
+  const stateMeta =
+    countryMeta.states[usState] ||
+    countryMeta.states[countryMeta.defaultState] ||
+    US_STATES_DATA['New York'];
   const autoDurationMonths = useMemo(
     () => computeMonthsBetween(contractStart, contractEnd),
     [contractStart, contractEnd]
@@ -511,7 +648,7 @@ export function AddRequirementModal({
         timeZoneName: 'short',
       }).format(new Date(clockTick));
     } catch {
-      return '09:46 AM CST';
+      return '10:46 AM EST';
     }
   }, [stateMeta.iana, clockTick]);
 
@@ -533,9 +670,41 @@ export function AddRequirementModal({
 
   if (!open) return null;
 
+  const handleCountryChange = (nextCountry: SupportedCountry) => {
+    setCountry(nextCountry);
+    const nextHiring = COUNTRY_TO_HIRING[nextCountry];
+    setHiringCountry(nextHiring);
+    setVisaAllowed([...DEFAULT_WORK_AUTH_BY_COUNTRY[nextHiring]]);
+    const nextMeta = COUNTRY_CONFIG[nextCountry];
+    const nextState = nextMeta.defaultState;
+    const nextStateMeta = nextMeta.states[nextState];
+    setUsState(nextState);
+    setUsCity(nextStateMeta.cities[0]);
+    setZipCode(nextStateMeta.zip);
+    setStreetAddress(`1200 Main St, Suite 400, ${nextStateMeta.cities[0]}, ${nextState}`);
+    setJobCode((prev) => prev.replace(/^JOB-[A-Z]{2}-/, `JOB-${nextMeta.code}-`));
+  };
+
+  const handleHiringCountryChange = (nextHiring: HiringCountry) => {
+    setHiringCountry(nextHiring);
+    setVisaAllowed([...DEFAULT_WORK_AUTH_BY_COUNTRY[nextHiring]]);
+    const mappedCountry = HIRING_TO_COUNTRY[nextHiring];
+    if (mappedCountry !== country) {
+      setCountry(mappedCountry);
+      const nextMeta = COUNTRY_CONFIG[mappedCountry];
+      const nextState = nextMeta.defaultState;
+      const nextStateMeta = nextMeta.states[nextState];
+      setUsState(nextState);
+      setUsCity(nextStateMeta.cities[0]);
+      setZipCode(nextStateMeta.zip);
+      setStreetAddress(`1200 Main St, Suite 400, ${nextStateMeta.cities[0]}, ${nextState}`);
+      setJobCode((prev) => prev.replace(/^JOB-[A-Z]{2}-/, `JOB-${nextMeta.code}-`));
+    }
+  };
+
   const handleStateChange = (nextState: string) => {
     setUsState(nextState);
-    const meta = US_STATES_DATA[nextState];
+    const meta = countryMeta.states[nextState];
     if (meta) {
       setUsCity(meta.cities[0]);
       setZipCode(meta.zip);
@@ -593,12 +762,24 @@ export function AddRequirementModal({
     else if (lower.includes('onsite') || lower.includes('on-site')) setWorkMode('Onsite');
     else if (lower.includes('hybrid')) setWorkMode('Hybrid');
 
-    // Match state/city
-    for (const st of ALL_US_STATES) {
-      if (lower.includes(st.toLowerCase())) {
-        handleStateChange(st);
-        const cityFound = US_STATES_DATA[st].cities.find((c) => lower.includes(c.toLowerCase()));
-        if (cityFound) setUsCity(cityFound);
+    // Match state/province
+    for (const cName of SUPPORTED_COUNTRIES) {
+      if (cName === 'Other') continue;
+      const cStates = COUNTRY_CONFIG[cName].states;
+      const matchedState = Object.keys(cStates).find((st) => lower.includes(st.toLowerCase()));
+      if (matchedState) {
+        setCountry(cName);
+        const nextHiring = normalizeCountryValue(cName);
+        setHiringCountry(nextHiring);
+        setVisaAllowed([...DEFAULT_WORK_AUTH_BY_COUNTRY[nextHiring]]);
+        setUsState(matchedState);
+        const stMeta = cStates[matchedState];
+        const cityFound = stMeta.cities.find((c) => lower.includes(c.toLowerCase()));
+        const nextCity = cityFound || stMeta.cities[0];
+        setUsCity(nextCity);
+        setZipCode(stMeta.zip);
+        setStreetAddress(`1200 Main St, Suite 400, ${nextCity}, ${matchedState}`);
+        setJobCode((prev) => prev.replace(/^JOB-[A-Z]{2}-/, `JOB-${COUNTRY_CONFIG[cName].code}-`));
         break;
       }
     }
@@ -610,8 +791,11 @@ export function AddRequirementModal({
       setPayRate(`$${Math.max(35, Number(rateMatch[1]) - 25)}/hr`);
     }
 
-    // Match visas
-    const visas = VISA_ELIGIBILITY_OPTIONS.filter((v) => lower.includes(v.toLowerCase().replace('-', '')));
+    // Match visas for active hiring country
+    const activeCountryOptions = WORK_AUTH_BY_COUNTRY[hiringCountry];
+    const visas = activeCountryOptions.filter((v) =>
+      lower.includes(v.toLowerCase().replace('-', ''))
+    );
     if (visas.length > 0) setVisaAllowed(Array.from(new Set([...visaAllowed, ...visas])));
 
     notify(`Extracted ${detected.length || 2} skills & key JD details`, 'success');
@@ -691,7 +875,7 @@ export function AddRequirementModal({
       }
       if (!usState || !usCity) {
         setStep(2);
-        notify('US State and City are mandatory before verification.', 'warning');
+        notify(`${countryMeta.stateValidationName} and City are mandatory before verification.`, 'warning');
         return;
       }
     }
@@ -724,7 +908,7 @@ export function AddRequirementModal({
       pocName: sendClientToRecruiter ? clientContact?.name || undefined : undefined,
       sendClientToRecruiter,
       department: department.trim() || 'Enterprise Engineering',
-      location: `${usCity}, ${usState}`,
+      location: country === 'United States' ? `${usCity}, ${usState}` : `${usCity}, ${usState}, ${country}`,
       workMode,
       employmentType: mappedEmp,
       billRate: billRate.trim() || '$95/hr',
@@ -733,12 +917,18 @@ export function AddRequirementModal({
       openings: Math.max(1, Number(openings) || 1),
       priority,
       status: mappedStatus,
-      visaAllowed: visaAllowed.length ? visaAllowed : ['US Citizen', 'Green Card'],
+      hiringCountry,
+      visaAllowed: visaAllowed.length ? visaAllowed : [...DEFAULT_WORK_AUTH_BY_COUNTRY[hiringCountry]],
+      sponsorshipAvailable,
+      h1bTransferAccepted: hiringCountry === 'USA' ? h1bTransfer : undefined,
+      optAccepted: hiringCountry === 'USA' ? optAccepted : undefined,
+      cptAccepted: hiringCountry === 'USA' ? cptAccepted : undefined,
+      visaRestrictions: visaRestrictions.trim() || undefined,
       primarySkills: primarySkills.length ? primarySkills : ['Java', 'Spring Boot'],
       secondarySkills: [...secondarySkills, ...preferredSkills],
       description:
         jdText.trim() ||
-        `Seeking a ${title.trim() || 'Senior Java Developer'} (${minExp}+ yrs exp) in ${usCity}, ${usState} (${workMode}). Boolean: ${booleanString}`,
+        `Seeking a ${title.trim() || 'Senior Java Developer'} (${minExp}+ yrs exp) in ${usCity}, ${usState}${country === 'United States' ? '' : `, ${country}`} (${workMode}). Boolean: ${booleanString}`,
       assignedRecruiter: effectiveAssignedRecruiter,
       assignedRecruiterId: selectedRecruiter?.id || undefined,
       managerApprovalStatus,
@@ -793,7 +983,7 @@ export function AddRequirementModal({
 
   const tabs: {id: WizardStep; label: string}[] = [
     {id: 1, label: '1. Client & Job Info (Auto-Extract JD)'},
-    {id: 2, label: '2. US Location, Contract & Visa Eligibility'},
+    {id: 2, label: '2. Location, Contract & Visa Eligibility'},
     {id: 3, label: '3. Manager Approval Information'},
     {id: 4, label: '4. Review & Submit for Approval'},
   ];
@@ -855,7 +1045,7 @@ export function AddRequirementModal({
             })}
           </div>
           <div className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200/80 rounded-lg px-3 py-1.5">
-            Job Title, Required Skills, US State, and City are mandatory before verification.
+            Job Title, Required Skills, {countryMeta.stateValidationName}, and City are mandatory before verification.
           </div>
         </div>
 
@@ -1657,38 +1847,46 @@ export function AddRequirementModal({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <MapPin className="w-4 h-4 text-indigo-600" />
-                    3. US Location, Contract, Rate &amp; Visa Eligibility
+                    3. Location, Contract, Rate &amp; Visa Eligibility
                   </h3>
                   <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-50 border border-indigo-200 text-[11px] font-mono font-semibold text-indigo-800">
                     <Clock className="w-3.5 h-3.5" />
-                    Client ({stateMeta.tz.match(/\(([^)]+)\)/)?.[1] || 'CT'}): {clientTimeLabel} | Recruiter Local: {localTimeLabel}
+                    Client ({stateMeta.tz.match(/\(([^)]+)\)/)?.[1] || 'ET'}): {clientTimeLabel} | Recruiter Local: {localTimeLabel}
                   </div>
                 </div>
 
-                {/* US Job Location */}
+                {/* Job Location */}
                 <div className="space-y-3">
                   <h4 className="text-xs font-bold text-slate-800">
-                    US Job Location, Work Mode &amp; Time Zone (DST-Aware)
+                    {countryMeta.locationHeading}
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Country</label>
-                      <input
-                        readOnly
-                        value="United States"
-                        className="w-full px-3 py-2 border border-slate-100 rounded-xl bg-slate-50 font-medium text-slate-700"
-                      />
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Country <span className="text-rose-500">*</span>
+                      </label>
+                      <select
+                        value={country}
+                        onChange={(e) => handleCountryChange(e.target.value as SupportedCountry)}
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium text-slate-800"
+                      >
+                        {SUPPORTED_COUNTRIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                        State (All 50 US States) <span className="text-rose-500">*</span>
+                        {countryMeta.stateLabel} <span className="text-rose-500">*</span>
                       </label>
                       <select
                         value={usState}
                         onChange={(e) => handleStateChange(e.target.value)}
                         className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
                       >
-                        {ALL_US_STATES.map((st) => (
+                        {availableStates.map((st) => (
                           <option key={st} value={st}>
                             {st}
                           </option>
@@ -1712,7 +1910,9 @@ export function AddRequirementModal({
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">US ZIP Code</label>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        {countryMeta.postalLabel}
+                      </label>
                       <input
                         value={zipCode}
                         onChange={(e) => setZipCode(e.target.value)}
@@ -1734,7 +1934,9 @@ export function AddRequirementModal({
                       </select>
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">US Time Zone (Auto)</label>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        {countryMeta.tzLabel}
+                      </label>
                       <input
                         readOnly
                         value={stateMeta.tz}
@@ -1794,7 +1996,7 @@ export function AddRequirementModal({
                   {extraLocations.map((loc, idx) => (
                     <div key={idx} className="flex items-center gap-2 text-xs">
                       <input
-                        placeholder={`Additional US Location #${idx + 1} (e.g. Austin, TX)`}
+                        placeholder={`Additional Location #${idx + 1} (e.g. ${countryMeta.additionalPlaceholder})`}
                         value={loc}
                         onChange={(e) =>
                           setExtraLocations((prev) =>
@@ -1919,37 +2121,108 @@ export function AddRequirementModal({
                 </div>
               </div>
 
-              {/* US Visa Eligibility */}
+              {/* Job Requirement – Work Authorization Settings */}
               <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900 flex items-center gap-2">
-                    <Globe className="w-4 h-4 text-indigo-600" />
-                    US Visa &amp; Candidate Work Authorization Eligibility
-                  </h4>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Client-stated eligibility requirements (verify specific arrangement before rejection)
-                  </p>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-900 flex items-center gap-2">
+                      <Globe className="w-4 h-4 text-indigo-600" />
+                      Work Authorization Settings
+                    </h4>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Select the hiring country and all accepted work authorizations for this requirement.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setVisaAllowed([...WORK_AUTH_BY_COUNTRY[hiringCountry]])}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 font-semibold hover:bg-slate-100"
+                    >
+                      Select All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVisaAllowed([])}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-500 font-semibold hover:bg-slate-50"
+                    >
+                      Clear
+                    </button>
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {VISA_ELIGIBILITY_OPTIONS.map((visa) => {
-                    const active = visaAllowed.includes(visa);
-                    return (
-                      <button
-                        key={visa}
-                        type="button"
-                        onClick={() => toggleVisa(visa)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
-                          active
-                            ? 'bg-indigo-600 text-white border-indigo-600'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {visa}
-                      </button>
-                    );
-                  })}
+
+                {/* A. Select Hiring Country */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-slate-700">
+                    A. Select Hiring Country <span className="text-rose-500">*</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {HIRING_COUNTRIES.map((hc) => {
+                      const active = hiringCountry === hc;
+                      return (
+                        <button
+                          key={hc}
+                          type="button"
+                          onClick={() => handleHiringCountryChange(hc)}
+                          className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                            active
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {hc}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+
+                {/* B / C / D. Multi-select Work Authorization */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-bold text-slate-700">
+                      {hiringCountry === 'USA'
+                        ? 'B. USA – Work Authorization'
+                        : hiringCountry === 'Canada'
+                        ? 'C. Canada – Work Authorization'
+                        : hiringCountry === 'India'
+                        ? 'D. India – Work Authorization'
+                        : 'Other – Work Authorization'}{' '}
+                      <span className="font-normal text-slate-500">(Allow multiple selections)</span>
+                    </div>
+                    <span className="text-[11px] font-mono text-indigo-700 font-semibold">
+                      {visaAllowed.length} selected
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {WORK_AUTH_BY_COUNTRY[hiringCountry].map((visa) => {
+                      const active = visaAllowed.includes(visa);
+                      return (
+                        <button
+                          key={visa}
+                          type="button"
+                          onClick={() => toggleVisa(visa)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                            active
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {active && <Check className="w-3.5 h-3.5" />}
+                          {visa}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {hiringCountry === 'India' && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] leading-relaxed font-medium text-amber-900">
+                    {INDIA_OCI_NOTICE}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1 border-t border-slate-100">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                       Visa Sponsorship Available
@@ -1963,50 +2236,54 @@ export function AddRequirementModal({
                       <option value="Yes">Yes</option>
                     </select>
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      H-1B Transfer Accepted
-                    </label>
-                    <select
-                      value={h1bTransfer}
-                      onChange={(e) => setH1bTransfer(e.target.value as 'Yes' | 'No')}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
-                    >
-                      <option value="Yes">Yes</option>
-                      <option value="No">No</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                      OPT / CPT Accepted
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <select
-                        value={optAccepted}
-                        onChange={(e) => setOptAccepted(e.target.value as 'No' | 'Yes')}
-                        className="px-2 py-2 border border-slate-200 rounded-xl bg-white"
-                      >
-                        <option value="No">OPT: No</option>
-                        <option value="Yes">OPT: Yes</option>
-                      </select>
-                      <select
-                        value={cptAccepted}
-                        onChange={(e) => setCptAccepted(e.target.value as 'No' | 'Yes')}
-                        className="px-2 py-2 border border-slate-200 rounded-xl bg-white"
-                      >
-                        <option value="No">CPT: No</option>
-                        <option value="Yes">CPT: Yes</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div>
+                  {hiringCountry === 'USA' && (
+                    <>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          H-1B Transfer Accepted
+                        </label>
+                        <select
+                          value={h1bTransfer}
+                          onChange={(e) => setH1bTransfer(e.target.value as 'Yes' | 'No')}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                        >
+                          <option value="Yes">Yes</option>
+                          <option value="No">No</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          OPT / CPT Accepted
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <select
+                            value={optAccepted}
+                            onChange={(e) => setOptAccepted(e.target.value as 'No' | 'Yes')}
+                            className="px-2 py-2 border border-slate-200 rounded-xl bg-white"
+                          >
+                            <option value="No">OPT: No</option>
+                            <option value="Yes">OPT: Yes</option>
+                          </select>
+                          <select
+                            value={cptAccepted}
+                            onChange={(e) => setCptAccepted(e.target.value as 'No' | 'Yes')}
+                            className="px-2 py-2 border border-slate-200 rounded-xl bg-white"
+                          >
+                            <option value="No">CPT: No</option>
+                            <option value="Yes">CPT: Yes</option>
+                          </select>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  <div className={hiringCountry === 'USA' ? '' : 'sm:col-span-1 lg:col-span-3'}>
                     <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                       Expiration / Restrictions
                     </label>
                     <input
                       value={visaRestrictions}
                       onChange={(e) => setVisaRestrictions(e.target.value)}
-                      placeholder="Client visa restrictions..."
+                      placeholder="Client visa restrictions or verification notes..."
                       className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
                     />
                   </div>
@@ -2348,12 +2625,19 @@ export function AddRequirementModal({
                   <div><span className="text-slate-500">Experience: </span>{minExp}–{maxExp} yrs</div>
                 </div>
                 <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 space-y-1.5">
-                  <div className="font-bold text-slate-900 mb-1">US Location &amp; Contract</div>
+                  <div className="font-bold text-slate-900 mb-1">Location &amp; Contract</div>
+                  <div><span className="text-slate-500">Hiring Country: </span>{hiringCountry}</div>
                   <div><span className="text-slate-500">Location: </span>{usCity}, {usState} {zipCode}</div>
                   <div><span className="text-slate-500">Work Mode / TZ: </span>{workMode} · {stateMeta.tz}</div>
                   <div><span className="text-slate-500">Contract: </span>{employmentBase} ({engagementType})</div>
                   <div><span className="text-slate-500">Duration: </span>{autoDurationMonths} Months (Ext: {extensionPossibility})</div>
-                  <div><span className="text-slate-500">Visas: </span>{visaAllowed.slice(0, 4).join(', ')}{visaAllowed.length > 4 ? ` +${visaAllowed.length - 4}` : ''}</div>
+                  <div><span className="text-slate-500">Accepted Auth: </span>{visaAllowed.length > 0 ? `${visaAllowed.slice(0, 4).join(', ')}${visaAllowed.length > 4 ? ` +${visaAllowed.length - 4}` : ''}` : 'None selected'}</div>
+                  <div><span className="text-slate-500">Sponsorship: </span>{sponsorshipAvailable}</div>
+                  {hiringCountry === 'India' && visaAllowed.includes('OCI Card Holder') && (
+                    <div className="mt-1 p-2 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-800">
+                      OCI reminder: Verify visa and employment eligibility under applicable Indian rules.
+                    </div>
+                  )}
                 </div>
                 <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 space-y-1.5">
                   <div className="font-bold text-slate-900 mb-1">Commercial &amp; Manager Approval</div>

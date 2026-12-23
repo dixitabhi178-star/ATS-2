@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   ArrowRight,
   Briefcase,
@@ -37,6 +37,14 @@ import {useAts} from '../../context/AtsContext';
 import {Modal, PageHeader} from '../shared/UIPrimitives';
 import {AddRequirementModal} from '../shared/AddRequirementModal';
 import {BulkAddEmployeesModal} from './BulkAddEmployeesModal';
+import {
+  computeTeamMemberStats,
+  consumePendingTeamDirectoryFilter,
+  generateUniqueEmployeeCode,
+  getEmployeeDepartmentGroup,
+  setPendingTeamDirectoryFilter,
+  TeamDirectoryFilter,
+} from '../../utils/teamMembers';
 
 const inputCls =
   'w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500';
@@ -63,12 +71,28 @@ export function AdminOverviewPage() {
     setActiveSection,
   } = useAts();
 
-  const totalRecManagers = managedUsers.filter((u) => u.role === 'Recruitment Manager').length;
-  const totalTeamLeads = managedUsers.filter((u) => u.role === 'Team Lead').length;
-  const totalRecruiters = managedUsers.filter((u) => u.role === 'Recruiter').length;
-  const totalSalesManagers = managedUsers.filter((u) => u.role === 'Sales Manager').length;
-  const totalSalesEmployees = managedUsers.filter(
-    (u) => u.role === 'Sales' || u.role === 'Sales User' || (u.department === 'Sales' && u.role !== 'Sales Manager')
+  const teamStats = useMemo(
+    () => computeTeamMemberStats(managedUsers),
+    [managedUsers]
+  );
+
+  const activeRec = teamStats.recruitmentMembers;
+  const activeSales = teamStats.salesMembers;
+
+  const totalRecManagers = activeRec.filter((u) =>
+    (u.designation || u.role).toLowerCase().includes('manager')
+  ).length;
+  const totalTeamLeads = activeRec.filter((u) =>
+    (u.designation || u.role).toLowerCase().includes('lead')
+  ).length;
+  const totalRecruiters = activeRec.filter((u) =>
+    (u.designation || u.role).toLowerCase().includes('recruiter')
+  ).length;
+  const totalSalesManagers = activeSales.filter((u) =>
+    (u.designation || u.role).toLowerCase().includes('manager')
+  ).length;
+  const totalSalesEmployees = activeSales.filter(
+    (u) => !(u.designation || u.role).toLowerCase().includes('manager')
   ).length;
   const activeJobs = requirements.filter((r) => r.status === 'Open').length;
   const activeClients = clients.filter((c) => (c.status || 'Active') === 'Active').length;
@@ -76,16 +100,21 @@ export function AdminOverviewPage() {
     .filter((i) => i.status === 'Paid')
     .reduce((sum, i) => sum + (i.totalPayable || i.amount || 0), 0);
   const pendingApprovals = approvals.filter((a) => a.status === 'Pending').length;
-  const activeUsers = managedUsers.filter((u) => u.status === 'Active').length;
-  const inactiveUsers = managedUsers.filter((u) => u.status !== 'Active').length;
+  const activeUsers = teamStats.totalCount;
+  const inactiveUsers = teamStats.inactiveMembers.length;
+
+  const openTeamList = (filter: TeamDirectoryFilter) => {
+    setPendingTeamDirectoryFilter(filter);
+    setActiveSection('adm-employees');
+  };
 
   const kpis = [
-    {label: 'Total Employees', value: managedUsers.length, icon: Users, cls: 'bg-slate-50 border-slate-200 text-slate-900', target: 'adm-employees' as const},
-    {label: 'Recruitment Managers', value: totalRecManagers, icon: UserCog, cls: 'bg-indigo-50/70 border-indigo-200/80 text-indigo-700', target: 'adm-employees' as const},
-    {label: 'Team Leads', value: totalTeamLeads, icon: Users, cls: 'bg-violet-50/70 border-violet-200/80 text-violet-700', target: 'adm-employees' as const},
-    {label: 'Recruiters', value: totalRecruiters, icon: UserCheck, cls: 'bg-sky-50/70 border-sky-200/80 text-sky-700', target: 'adm-employees' as const},
-    {label: 'Sales Managers', value: totalSalesManagers, icon: TrendingUp, cls: 'bg-emerald-50/70 border-emerald-200/80 text-emerald-700', target: 'adm-employees' as const},
-    {label: 'Sales Employees', value: totalSalesEmployees, icon: UserPlus, cls: 'bg-teal-50/70 border-teal-200/80 text-teal-700', target: 'adm-employees' as const},
+    {label: 'Total Employees', value: teamStats.totalCount, icon: Users, cls: 'bg-slate-50 border-slate-200 text-slate-900', target: 'adm-employees' as const, teamFilter: 'all-active' as TeamDirectoryFilter},
+    {label: 'Recruitment Managers', value: totalRecManagers, icon: UserCog, cls: 'bg-indigo-50/70 border-indigo-200/80 text-indigo-700', target: 'adm-employees' as const, teamFilter: 'recruitment' as TeamDirectoryFilter},
+    {label: 'Team Leads', value: totalTeamLeads, icon: Users, cls: 'bg-violet-50/70 border-violet-200/80 text-violet-700', target: 'adm-employees' as const, teamFilter: 'recruitment' as TeamDirectoryFilter},
+    {label: 'Recruiters', value: totalRecruiters, icon: UserCheck, cls: 'bg-sky-50/70 border-sky-200/80 text-sky-700', target: 'adm-employees' as const, teamFilter: 'recruitment' as TeamDirectoryFilter},
+    {label: 'Sales Managers', value: totalSalesManagers, icon: TrendingUp, cls: 'bg-emerald-50/70 border-emerald-200/80 text-emerald-700', target: 'adm-employees' as const, teamFilter: 'sales' as TeamDirectoryFilter},
+    {label: 'Sales Employees', value: totalSalesEmployees, icon: UserPlus, cls: 'bg-teal-50/70 border-teal-200/80 text-teal-700', target: 'adm-employees' as const, teamFilter: 'sales' as TeamDirectoryFilter},
     {label: 'Active Jobs', value: activeJobs, icon: Briefcase, cls: 'bg-amber-50/70 border-amber-200/80 text-amber-700', target: 'adm-jobs' as const},
     {label: 'Total Candidates', value: candidates.length, icon: Users, cls: 'bg-blue-50/70 border-blue-200/80 text-blue-700', target: 'adm-candidates' as const},
     {label: 'Total Interviews', value: interviews.length, icon: Video, cls: 'bg-purple-50/70 border-purple-200/80 text-purple-700', target: 'adm-interviews' as const},
@@ -144,6 +173,97 @@ export function AdminOverviewPage() {
         </div>
       </section>
 
+      {/* Admin Dashboard – Team Overview (3 Separate Live Cards) */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              Admin Dashboard – Team Overview
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Click any card to open its respective employee list.
+            </p>
+          </div>
+          <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+            Total = Recruitment ({teamStats.recruitmentCount}) + Sales ({teamStats.salesCount})
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <button
+            type="button"
+            onClick={() => openTeamList('all-active')}
+            className="text-left bg-slate-900 text-white rounded-2xl p-5 transition-all hover:bg-slate-800 hover:shadow-sm"
+          >
+            <div className="flex items-center justify-between">
+              <span className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
+                <Users className="w-4 h-4" />
+              </span>
+              <ArrowRight className="w-4 h-4 text-white/60" />
+            </div>
+            <div className="mt-4">
+              <div className="text-3xl font-bold tabular-nums leading-none">
+                {teamStats.totalCount}
+              </div>
+              <div className="text-xs font-semibold text-white mt-2">
+                Total Team Members
+              </div>
+              <div className="text-[11px] text-white/70 mt-0.5">
+                All active departments
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openTeamList('recruitment')}
+            className="text-left bg-indigo-50/70 border border-indigo-200 rounded-2xl p-5 transition-all hover:border-indigo-400 hover:shadow-sm"
+          >
+            <div className="flex items-center justify-between">
+              <span className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
+                <UserCog className="w-4 h-4" />
+              </span>
+              <ArrowRight className="w-4 h-4 text-indigo-400" />
+            </div>
+            <div className="mt-4">
+              <div className="text-3xl font-bold tabular-nums text-indigo-950 leading-none">
+                {teamStats.recruitmentCount}
+              </div>
+              <div className="text-xs font-semibold text-indigo-900 mt-2">
+                Recruitment Members
+              </div>
+              <div className="text-[11px] text-indigo-700/80 mt-0.5">
+                Recruitment Manager, Team Lead &amp; Recruiters
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openTeamList('sales')}
+            className="text-left bg-emerald-50/70 border border-emerald-200 rounded-2xl p-5 transition-all hover:border-emerald-400 hover:shadow-sm"
+          >
+            <div className="flex items-center justify-between">
+              <span className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                <TrendingUp className="w-4 h-4" />
+              </span>
+              <ArrowRight className="w-4 h-4 text-emerald-400" />
+            </div>
+            <div className="mt-4">
+              <div className="text-3xl font-bold tabular-nums text-emerald-950 leading-none">
+                {teamStats.salesCount}
+              </div>
+              <div className="text-xs font-semibold text-emerald-900 mt-2">
+                Sales Members
+              </div>
+              <div className="text-[11px] text-emerald-700/80 mt-0.5">
+                Sales Manager, Team Lead &amp; Executives
+              </div>
+            </div>
+          </button>
+        </div>
+      </section>
+
       {/* 15 Exact Real-Time KPI Cards */}
       <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
         {kpis.map((card) => {
@@ -152,7 +272,11 @@ export function AdminOverviewPage() {
             <button
               key={card.label}
               type="button"
-              onClick={() => setActiveSection(card.target)}
+              onClick={() =>
+                'teamFilter' in card && card.teamFilter
+                  ? openTeamList(card.teamFilter)
+                  : setActiveSection(card.target)
+              }
               className={`text-left border rounded-2xl p-4 space-y-2.5 transition-all hover:shadow-xs ${card.cls}`}
             >
               <div className="flex items-center justify-between">
@@ -248,20 +372,37 @@ export function AdminEmployeesPage() {
     companies,
     addManagedUser,
     updateManagedUser,
+    toggleManagedUserStatus,
     resetManagedUserPassword,
     unlockManagedUser,
     deleteManagedUser,
     addApprovalRequest,
   } = useAts();
 
+  const [teamView, setTeamView] = useState<TeamDirectoryFilter>(
+    () => consumePendingTeamDirectoryFilter() || 'all-active'
+  );
   const [search, setSearch] = useState('');
-  const [deptFilter, setDeptFilter] = useState('All');
-  const [statusFilter, setStatusFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState<'Active' | 'Inactive' | 'Locked' | 'Terminated' | 'All'>('Active');
   const [modalOpen, setModalOpen] = useState(false);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [editing, setEditing] = useState<ManagedUser | null>(null);
+  const [formError, setFormError] = useState('');
   const [pwTarget, setPwTarget] = useState<ManagedUser | null>(null);
   const [newPassword, setNewPassword] = useState('');
+
+  useEffect(() => {
+    const pending = consumePendingTeamDirectoryFilter();
+    if (pending) {
+      setTeamView(pending);
+      setStatusFilter(pending === 'all' ? 'All' : 'Active');
+    }
+  }, []);
+
+  const teamStats = useMemo(
+    () => computeTeamMemberStats(managedUsers),
+    [managedUsers]
+  );
 
   const [form, setForm] = useState({
     employeeCode: '',
@@ -269,11 +410,12 @@ export function AdminEmployeesPage() {
     email: '',
     phone: '',
     password: 'Password@123',
-    department: 'Recruitment' as Department,
+    department: 'Recruitment' as 'Recruitment' | 'Sales',
     departmentName: 'Recruitment Department',
-    designation: 'Recruiter',
+    designation: 'Technical Recruiter',
     roleId: 'recruiter',
-    reportingManager: '',
+    reportingManager: 'Rahul Sharma',
+    teamLead: 'Amit Verma',
     companyId: '',
     joiningDate: new Date().toISOString().slice(0, 10),
     exitDate: '',
@@ -282,40 +424,119 @@ export function AdminEmployeesPage() {
     documents: [] as {id: string; name: string; uploadedAt: string}[],
   });
 
-  const managerOptions = managedUsers.filter(
-    (u) =>
-      u.role.includes('Manager') ||
-      u.role.includes('Lead') ||
-      u.role === 'Admin' ||
-      u.role === 'Super Admin'
-  );
+  const managerOptions = useMemo(() => {
+    const list = managedUsers.filter(
+      (u) =>
+        (u.designation || u.role).toLowerCase().includes('manager') ||
+        u.role === 'Admin' ||
+        u.role === 'Super Admin'
+    );
+    return list;
+  }, [managedUsers]);
+
+  const teamLeadOptions = useMemo(() => {
+    return managedUsers.filter((u) => {
+      const label = (u.designation || u.role).toLowerCase();
+      if (!label.includes('lead')) return false;
+      return getEmployeeDepartmentGroup(u) === form.department;
+    });
+  }, [managedUsers, form.department]);
+
+  const designationOptions = useMemo(() => {
+    const base =
+      form.department === 'Sales'
+        ? ['Sales Manager', 'Sales Team Lead', 'Sales Executive']
+        : [
+            'Recruitment Manager',
+            'Team Lead – Recruitment',
+            'Senior Recruiter',
+            'Technical Recruiter',
+            'Recruiter',
+          ];
+    const fromConfig = designations
+      .filter((d) =>
+        form.department === 'Sales'
+          ? d.department.toLowerCase().includes('sales')
+          : d.department.toLowerCase().includes('recruit')
+      )
+      .map((d) => d.name);
+    return Array.from(new Set([...base, ...fromConfig]));
+  }, [designations, form.department]);
+
+  const selectTeamView = (next: TeamDirectoryFilter) => {
+    setTeamView(next);
+    if (next === 'all') {
+      setStatusFilter('All');
+    } else {
+      setStatusFilter('Active');
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return managedUsers.filter((u) => {
-      if (deptFilter !== 'All' && (u.departmentName || u.department) !== deptFilter) return false;
+      const deptGroup = getEmployeeDepartmentGroup(u);
+      if (teamView === 'recruitment' && deptGroup !== 'Recruitment') return false;
+      if (teamView === 'sales' && deptGroup !== 'Sales') return false;
+      if (teamView === 'all-active' && u.status !== 'Active') return false;
       if (statusFilter !== 'All' && u.status !== statusFilter) return false;
       if (!q) return true;
-      return [u.employeeCode, u.name, u.email, u.role, u.departmentName, u.designation, u.reportingManager]
+      return [
+        u.employeeCode,
+        u.name,
+        u.email,
+        u.role,
+        u.departmentName,
+        u.designation,
+        u.reportingManager,
+        u.teamLead,
+      ]
         .join(' ')
         .toLowerCase()
         .includes(q);
     });
-  }, [managedUsers, search, deptFilter, statusFilter]);
+  }, [managedUsers, search, teamView, statusFilter]);
+
+  const handleDepartmentChange = (nextDept: 'Recruitment' | 'Sales') => {
+    const defaultDesignation =
+      nextDept === 'Sales' ? 'Sales Executive' : 'Technical Recruiter';
+    const defaultRoleId = nextDept === 'Sales' ? 'sales' : 'recruiter';
+    const defaultManager =
+      nextDept === 'Sales' ? 'Aditya Kapoor' : 'Rahul Sharma';
+    const defaultTl = nextDept === 'Sales' ? 'Riya Malhotra' : 'Amit Verma';
+    setForm((prev) => ({
+      ...prev,
+      department: nextDept,
+      departmentName:
+        nextDept === 'Sales' ? 'Sales Department' : 'Recruitment Department',
+      designation: defaultDesignation,
+      roleId: defaultRoleId,
+      reportingManager: defaultManager,
+      teamLead: defaultTl,
+      employeeCode: editing
+        ? prev.employeeCode
+        : generateUniqueEmployeeCode(managedUsers, nextDept),
+    }));
+  };
 
   const openAdd = () => {
     setEditing(null);
+    setFormError('');
+    const defaultDept: 'Recruitment' | 'Sales' =
+      teamView === 'sales' ? 'Sales' : 'Recruitment';
     setForm({
-      employeeCode: `EMP-${String(managedUsers.length + 101).padStart(4, '0')}`,
+      employeeCode: generateUniqueEmployeeCode(managedUsers, defaultDept),
       name: '',
       email: '',
       phone: '',
       password: 'Password@123',
-      department: 'Recruitment',
-      departmentName: departments[2]?.name || 'Recruitment Department',
-      designation: 'Recruiter',
-      roleId: 'recruiter',
-      reportingManager: '',
+      department: defaultDept,
+      departmentName:
+        defaultDept === 'Sales' ? 'Sales Department' : 'Recruitment Department',
+      designation: defaultDept === 'Sales' ? 'Sales Executive' : 'Technical Recruiter',
+      roleId: defaultDept === 'Sales' ? 'sales' : 'recruiter',
+      reportingManager: defaultDept === 'Sales' ? 'Aditya Kapoor' : 'Rahul Sharma',
+      teamLead: defaultDept === 'Sales' ? 'Riya Malhotra' : 'Amit Verma',
       companyId: companies[0]?.id || '',
       joiningDate: new Date().toISOString().slice(0, 10),
       exitDate: '',
@@ -327,18 +548,22 @@ export function AdminEmployeesPage() {
   };
 
   const openEdit = (u: ManagedUser) => {
+    const deptGroup = getEmployeeDepartmentGroup(u);
     setEditing(u);
+    setFormError('');
     setForm({
       employeeCode: u.employeeCode || '',
       name: u.name,
       email: u.email,
       phone: u.phone,
       password: u.password,
-      department: u.department,
-      departmentName: u.departmentName || u.department,
-      designation: u.designation || '',
+      department: deptGroup,
+      departmentName:
+        deptGroup === 'Sales' ? 'Sales Department' : 'Recruitment Department',
+      designation: u.designation || u.role,
       roleId: u.roleId,
       reportingManager: u.reportingManager || '',
+      teamLead: u.teamLead || '',
       companyId: u.companyId || '',
       joiningDate: u.joiningDate || '',
       exitDate: u.exitDate || '',
@@ -351,31 +576,67 @@ export function AdminEmployeesPage() {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim() || !form.email.trim()) return;
+    setFormError('');
+    const normalizedEmail = form.email.trim().toLowerCase();
+    const normalizedCode = form.employeeCode.trim().toUpperCase();
+    if (!form.name.trim() || !normalizedEmail) {
+      setFormError('Employee name and official email address are required.');
+      return;
+    }
+
+    // Rule 5: Prevent duplicate employee records (email or employee ID)
+    const duplicateEmail = managedUsers.find(
+      (u) =>
+        u.id !== editing?.id && u.email.trim().toLowerCase() === normalizedEmail
+    );
+    if (duplicateEmail) {
+      setFormError(`An employee with email "${normalizedEmail}" already exists (${duplicateEmail.name}).`);
+      return;
+    }
+    const duplicateCode = normalizedCode
+      ? managedUsers.find(
+          (u) =>
+            u.id !== editing?.id &&
+            (u.employeeCode || '').trim().toUpperCase() === normalizedCode
+        )
+      : undefined;
+    if (duplicateCode) {
+      setFormError(`Employee ID "${normalizedCode}" is already assigned to ${duplicateCode.name}.`);
+      return;
+    }
+
     const roleObj = customRoles.find((r) => r.id === form.roleId);
     const companyObj = companies.find((c) => c.id === form.companyId);
+    const deptGroup: 'Recruitment' | 'Sales' = form.department;
+    const deptName =
+      deptGroup === 'Sales' ? 'Sales Department' : 'Recruitment Department';
+
     const payload: Partial<ManagedUser> = {
-      employeeCode: form.employeeCode.trim(),
+      employeeCode:
+        normalizedCode || generateUniqueEmployeeCode(managedUsers, deptGroup),
       name: form.name.trim(),
-      email: form.email.trim().toLowerCase(),
+      email: normalizedEmail,
       phone: form.phone.trim(),
       password: form.password || 'Password@123',
-      department: form.departmentName.toLowerCase().includes('sales') ? 'Sales' : 'Recruitment',
-      departmentName: form.departmentName,
+      department: deptGroup,
+      departmentName: deptName,
       designation: form.designation,
       roleId: form.roleId,
-      role: roleObj?.name || 'Recruiter',
+      role: form.designation || roleObj?.name || 'Recruiter',
       reportingManager: form.reportingManager.trim(),
+      teamLead: form.teamLead.trim(),
       companyId: companyObj?.id || '',
       companyName: companyObj?.name || '',
       joiningDate: form.joiningDate,
-      exitDate: form.status === 'Terminated' && !form.exitDate
-        ? new Date().toISOString().slice(0, 10)
-        : form.exitDate,
+      exitDate:
+        form.status === 'Terminated' && !form.exitDate
+          ? new Date().toISOString().slice(0, 10)
+          : form.exitDate,
       mfaEnabled: form.mfaEnabled,
       documents: form.documents,
       status: form.status,
     };
+
     if (editing) {
       updateManagedUser(editing.id, payload);
       if (editing.status !== 'Terminated' && payload.status === 'Terminated') {
@@ -390,12 +651,12 @@ export function AdminEmployeesPage() {
       addManagedUser({
         id: `emp-${Date.now()}`,
         name: form.name.trim(),
-        email: form.email.trim().toLowerCase(),
+        email: normalizedEmail,
         phone: form.phone.trim(),
         password: form.password || 'Password@123',
-        role: roleObj?.name || 'Recruiter',
+        role: form.designation || roleObj?.name || 'Recruiter',
         roleId: form.roleId,
-        department: form.departmentName.toLowerCase().includes('sales') ? 'Sales' : 'Recruitment',
+        department: deptGroup,
         status: form.status,
         createdAt: new Date().toISOString().slice(0, 10),
         ...payload,
@@ -427,9 +688,9 @@ export function AdminEmployeesPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        meta="Admin · People & HR Security"
+        meta="Admin Dashboard · Team Management"
         title="Employee Management"
-        subtitle="Manage Employee IDs, departments, designations, reporting hierarchy, documents, and immediate access revocation."
+        subtitle="Manage Recruitment and Sales team members, unique Employee IDs, reporting hierarchy, and live active headcount."
         action={
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -444,11 +705,77 @@ export function AdminEmployeesPage() {
               onClick={openAdd}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-indigo-600 text-white rounded-xl hover:bg-indigo-700"
             >
-              <UserPlus className="w-3.5 h-3.5" /> Add Employee
+              <UserPlus className="w-3.5 h-3.5" /> Add New Employee
             </button>
           </div>
         }
       />
+
+      {/* Synced Team Overview Cards */}
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        <button
+          type="button"
+          onClick={() => selectTeamView('all-active')}
+          className={`text-left rounded-2xl p-4 border transition-all ${
+            teamView === 'all-active'
+              ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+              : 'bg-white text-slate-900 border-slate-200 hover:border-slate-400'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className={`text-[11px] font-semibold ${teamView === 'all-active' ? 'text-white/75' : 'text-slate-500'}`}>
+              Total Team Members
+            </span>
+            <Users className={`w-4 h-4 ${teamView === 'all-active' ? 'text-white/80' : 'text-slate-400'}`} />
+          </div>
+          <div className="text-2xl font-bold tabular-nums mt-2">{teamStats.totalCount}</div>
+          <div className={`text-[11px] mt-1 ${teamView === 'all-active' ? 'text-white/70' : 'text-slate-500'}`}>
+            All active departments ({teamStats.inactiveMembers.length} inactive excluded)
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => selectTeamView('recruitment')}
+          className={`text-left rounded-2xl p-4 border transition-all ${
+            teamView === 'recruitment'
+              ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+              : 'bg-indigo-50/60 text-indigo-950 border-indigo-200 hover:border-indigo-400'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className={`text-[11px] font-semibold ${teamView === 'recruitment' ? 'text-white/85' : 'text-indigo-700'}`}>
+              Recruitment Members
+            </span>
+            <UserCog className={`w-4 h-4 ${teamView === 'recruitment' ? 'text-white/85' : 'text-indigo-600'}`} />
+          </div>
+          <div className="text-2xl font-bold tabular-nums mt-2">{teamStats.recruitmentCount}</div>
+          <div className={`text-[11px] mt-1 ${teamView === 'recruitment' ? 'text-white/80' : 'text-indigo-700/80'}`}>
+            Manager, Team Lead &amp; Recruiters
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => selectTeamView('sales')}
+          className={`text-left rounded-2xl p-4 border transition-all ${
+            teamView === 'sales'
+              ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+              : 'bg-emerald-50/60 text-emerald-950 border-emerald-200 hover:border-emerald-400'
+          }`}
+        >
+          <div className="flex items-center justify-between">
+            <span className={`text-[11px] font-semibold ${teamView === 'sales' ? 'text-white/85' : 'text-emerald-700'}`}>
+              Sales Members
+            </span>
+            <TrendingUp className={`w-4 h-4 ${teamView === 'sales' ? 'text-white/85' : 'text-emerald-600'}`} />
+          </div>
+          <div className="text-2xl font-bold tabular-nums mt-2">{teamStats.salesCount}</div>
+          <div className={`text-[11px] mt-1 ${teamView === 'sales' ? 'text-white/80' : 'text-emerald-700/80'}`}>
+            Manager, Team Lead &amp; Sales Executives
+          </div>
+        </button>
+      </section>
 
       <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="relative w-full sm:w-80">
@@ -456,127 +783,153 @@ export function AdminEmployeesPage() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search ID, name, designation, role..."
+            placeholder="Search name, ID, email, designation..."
             className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-xl"
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select
-            value={deptFilter}
-            onChange={(e) => setDeptFilter(e.target.value)}
+            value={teamView}
+            onChange={(e) => selectTeamView(e.target.value as TeamDirectoryFilter)}
             className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-xl bg-white"
           >
-            <option value="All">All Departments</option>
-            {departments.map((d) => (
-              <option key={d.id} value={d.name}>{d.name}</option>
-            ))}
+            <option value="all-active">All Active Departments ({teamStats.totalCount})</option>
+            <option value="recruitment">Recruitment Members ({teamStats.recruitmentCount})</option>
+            <option value="sales">Sales Members ({teamStats.salesCount})</option>
+            <option value="all">All Employees incl. Inactive ({managedUsers.length})</option>
           </select>
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value as typeof statusFilter;
+              setStatusFilter(next);
+              if (next !== 'Active' && teamView === 'all-active') {
+                setTeamView('all');
+              }
+            }}
             className="px-3 py-2 text-xs font-medium border border-slate-200 rounded-xl bg-white"
           >
-            <option value="All">All Statuses</option>
-            <option value="Active">Active</option>
+            <option value="Active">Active Only</option>
             <option value="Inactive">Inactive</option>
             <option value="Locked">Locked</option>
             <option value="Terminated">Terminated</option>
+            <option value="All">All Statuses</option>
           </select>
         </div>
       </div>
 
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse min-w-[1020px]">
+          <table className="w-full text-left text-xs border-collapse min-w-[960px]">
             <thead className="bg-slate-50/70 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               <tr>
-                <th className="py-3.5 px-5">Employee &amp; ID</th>
+                <th className="py-3.5 px-5">Employee Name &amp; ID</th>
+                <th className="py-3.5 px-4">Designation</th>
                 <th className="py-3.5 px-4">Department</th>
-                <th className="py-3.5 px-4">Designation &amp; Role</th>
-                <th className="py-3.5 px-4">Joining / Exit</th>
-                <th className="py-3.5 px-4">Status &amp; MFA</th>
+                <th className="py-3.5 px-4">Email Address</th>
+                <th className="py-3.5 px-4">Hierarchy</th>
+                <th className="py-3.5 px-4">Status</th>
                 <th className="py-3.5 px-5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
-                    No employees added yet. Click &ldquo;Add Employee&rdquo; to create staff accounts.
+                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                    No matching employees found in this view.
                   </td>
                 </tr>
               ) : (
-                filtered.map((emp) => (
-                  <tr key={emp.id} className="hover:bg-slate-50/60">
-                    <td className="py-4 px-5">
-                      <div className="font-bold text-slate-900">{emp.name}</div>
-                      <div className="text-[11px] font-mono text-slate-500">
-                        {emp.employeeCode || '—'} · {emp.email}
-                      </div>
-                    </td>
-                    <td className="py-4 px-4">
-                      <div className="font-medium text-slate-800">{emp.departmentName || emp.department}</div>
-                      <div className="text-[11px] text-slate-400">Mgr: {emp.reportingManager || 'Unassigned'}</div>
-                    </td>
-                    <td className="py-4 px-4">
-                      <div className="font-semibold text-slate-900">{emp.designation || emp.role}</div>
-                      <div className="text-[11px] text-indigo-600">{emp.role}</div>
-                    </td>
-                    <td className="py-4 px-4 tabular-nums text-[11px] text-slate-600">
-                      <div>In: {emp.joiningDate || '—'}</div>
-                      {emp.exitDate && <div className="text-rose-600">Out: {emp.exitDate}</div>}
-                    </td>
-                    <td className="py-4 px-4 space-y-1">
-                      <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusTone(emp.status)}`}>
-                        {emp.status}
-                      </span>
-                      <div className="text-[10px] text-slate-400">
-                        MFA: {emp.mfaEnabled ? 'On' : 'Off'} · {(emp.documents || []).length} docs
-                      </div>
-                    </td>
-                    <td className="py-4 px-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
-                        {emp.status === 'Locked' && (
+                filtered.map((emp) => {
+                  const deptGroup = getEmployeeDepartmentGroup(emp);
+                  return (
+                    <tr key={emp.id} className="hover:bg-slate-50/60">
+                      <td className="py-3.5 px-5">
+                        <div className="font-bold text-slate-900">{emp.name}</div>
+                        <div className="text-[11px] font-mono text-slate-500">
+                          {emp.employeeCode || '—'}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="font-semibold text-slate-800">{emp.designation || emp.role}</div>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                            deptGroup === 'Sales'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                          }`}
+                        >
+                          {deptGroup}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-700">{emp.email}</td>
+                      <td className="py-3.5 px-4 text-[11px] text-slate-500">
+                        <div>Mgr: {emp.reportingManager || '—'}</div>
+                        {emp.teamLead && <div>TL: {emp.teamLead}</div>}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusTone(emp.status)}`}>
+                          {emp.status}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => unlockManagedUser(emp.id)}
-                            className="p-1.5 text-amber-700 hover:bg-amber-50 rounded-lg"
-                            title="Unlock Account"
+                            onClick={() => toggleManagedUserStatus(emp.id)}
+                            className={`px-2 py-1 text-[10px] font-semibold rounded-lg border ${
+                              emp.status === 'Active'
+                                ? 'text-amber-700 bg-amber-50 border-amber-200 hover:bg-amber-100'
+                                : 'text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100'
+                            }`}
+                            title={emp.status === 'Active' ? 'Deactivate Employee' : 'Reactivate Employee'}
                           >
-                            <Unlock className="w-3.5 h-3.5" />
+                            {emp.status === 'Active' ? 'Deactivate' : 'Reactivate'}
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPwTarget(emp);
-                            setNewPassword('');
-                          }}
-                          className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg"
-                          title="Reset Password"
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEdit(emp)}
-                          className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
-                          title="Edit Employee"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => deleteManagedUser(emp.id)}
-                          className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
-                          title="Delete Employee"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                          {emp.status === 'Locked' && (
+                            <button
+                              type="button"
+                              onClick={() => unlockManagedUser(emp.id)}
+                              className="p-1.5 text-amber-700 hover:bg-amber-50 rounded-lg"
+                              title="Unlock Account"
+                            >
+                              <Unlock className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPwTarget(emp);
+                              setNewPassword('');
+                            }}
+                            className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded-lg"
+                            title="Reset Password"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEdit(emp)}
+                            className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
+                            title="Edit Employee"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteManagedUser(emp.id)}
+                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                            title="Delete Employee"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -587,61 +940,79 @@ export function AdminEmployeesPage() {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? 'Edit Employee Profile & Access' : 'Add Employee'}
+        title={editing ? 'Edit Employee Profile' : 'Add New Employee'}
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSave} className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+          {formError && (
+            <div className="sm:col-span-2 px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+              {formError}
+            </div>
+          )}
           <div>
-            <label className={labelCls}>Employee ID *</label>
-            <input required value={form.employeeCode} onChange={(e) => setForm({...form, employeeCode: e.target.value})} className={`${inputCls} font-mono`} />
+            <label className={labelCls}>Employee Name *</label>
+            <input
+              required
+              placeholder="Enter employee name"
+              value={form.name}
+              onChange={(e) => setForm({...form, name: e.target.value})}
+              className={inputCls}
+            />
           </div>
           <div>
-            <label className={labelCls}>Full Name *</label>
-            <input required value={form.name} onChange={(e) => setForm({...form, name: e.target.value})} className={inputCls} />
-          </div>
-          <div>
-            <label className={labelCls}>Email Address *</label>
-            <input required type="email" value={form.email} onChange={(e) => setForm({...form, email: e.target.value})} className={inputCls} />
-          </div>
-          <div>
-            <label className={labelCls}>Phone Number</label>
-            <input value={form.phone} onChange={(e) => setForm({...form, phone: e.target.value})} className={inputCls} />
-          </div>
-          <div>
-            <label className={labelCls}>Department</label>
+            <label className={labelCls}>Department *</label>
             <select
-              value={form.departmentName}
-              onChange={(e) => setForm({...form, departmentName: e.target.value})}
+              value={form.department}
+              onChange={(e) =>
+                handleDepartmentChange(e.target.value as 'Recruitment' | 'Sales')
+              }
               className={inputCls}
             >
-              {departments.map((d) => (
-                <option key={d.id} value={d.name}>{d.name}</option>
-              ))}
+              <option value="Recruitment">Recruitment</option>
+              <option value="Sales">Sales</option>
             </select>
           </div>
           <div>
-            <label className={labelCls}>Designation</label>
+            <label className={labelCls}>Designation *</label>
             <select
               value={form.designation}
               onChange={(e) => setForm({...form, designation: e.target.value})}
               className={inputCls}
             >
-              {designations.map((d) => (
-                <option key={d.id} value={d.name}>{d.name} ({d.department})</option>
+              {designationOptions.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
               ))}
             </select>
           </div>
           <div>
-            <label className={labelCls}>System Role</label>
-            <select
-              value={form.roleId}
-              onChange={(e) => setForm({...form, roleId: e.target.value})}
+            <label className={labelCls}>Email Address *</label>
+            <input
+              required
+              type="email"
+              placeholder="name@sages-demo.com"
+              value={form.email}
+              onChange={(e) => setForm({...form, email: e.target.value})}
               className={inputCls}
-            >
-              {customRoles.map((r) => (
-                <option key={r.id} value={r.id}>{r.name}</option>
-              ))}
-            </select>
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Employee ID (Auto-generated)</label>
+            <input
+              required
+              value={form.employeeCode}
+              onChange={(e) => setForm({...form, employeeCode: e.target.value})}
+              className={`${inputCls} font-mono`}
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Phone Number</label>
+            <input
+              value={form.phone}
+              onChange={(e) => setForm({...form, phone: e.target.value})}
+              className={inputCls}
+            />
           </div>
           <div>
             <label className={labelCls}>Reporting Manager</label>
@@ -652,38 +1023,76 @@ export function AdminEmployeesPage() {
             >
               <option value="">None / Unassigned</option>
               {managerOptions.map((m) => (
-                <option key={m.id} value={m.name}>{m.name} ({m.role})</option>
+                <option key={m.id} value={m.name}>
+                  {m.name} ({m.designation || m.role})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Team Lead</label>
+            <select
+              value={form.teamLead}
+              onChange={(e) => setForm({...form, teamLead: e.target.value})}
+              className={inputCls}
+            >
+              <option value="">None / Unassigned</option>
+              {teamLeadOptions.map((tl) => (
+                <option key={tl.id} value={tl.name}>
+                  {tl.name} ({tl.designation || tl.role})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Employee Status</label>
+            <select
+              value={form.status}
+              onChange={(e) =>
+                setForm({...form, status: e.target.value as ManagedUser['status']})
+              }
+              className={inputCls}
+            >
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+              {editing && <option value="Locked">Locked</option>}
+              {editing && <option value="Terminated">Terminated</option>}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>System Role</label>
+            <select
+              value={form.roleId}
+              onChange={(e) => setForm({...form, roleId: e.target.value})}
+              className={inputCls}
+            >
+              {customRoles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
               ))}
             </select>
           </div>
           <div>
             <label className={labelCls}>Joining Date</label>
-            <input type="date" value={form.joiningDate} onChange={(e) => setForm({...form, joiningDate: e.target.value})} className={inputCls} />
-          </div>
-          <div>
-            <label className={labelCls}>Exit Date (if applicable)</label>
-            <input type="date" value={form.exitDate} onChange={(e) => setForm({...form, exitDate: e.target.value})} className={inputCls} />
-          </div>
-          <div>
-            <label className={labelCls}>Account Status</label>
-            <select
-              value={form.status}
-              onChange={(e) => setForm({...form, status: e.target.value as ManagedUser['status']})}
+            <input
+              type="date"
+              value={form.joiningDate}
+              onChange={(e) => setForm({...form, joiningDate: e.target.value})}
               className={inputCls}
-            >
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive (Suspend Access)</option>
-              <option value="Locked">Locked</option>
-              <option value="Terminated">Terminated (Revoke Access)</option>
-            </select>
+            />
           </div>
           {!editing && (
             <div>
               <label className={labelCls}>Initial Password</label>
-              <input value={form.password} onChange={(e) => setForm({...form, password: e.target.value})} className={`${inputCls} font-mono`} />
+              <input
+                value={form.password}
+                onChange={(e) => setForm({...form, password: e.target.value})}
+                className={`${inputCls} font-mono`}
+              />
             </div>
           )}
-          <div className="flex items-center gap-2 pt-4">
+          <div className="sm:col-span-2 flex items-center gap-2 pt-1">
             <input
               id="emp-mfa"
               type="checkbox"

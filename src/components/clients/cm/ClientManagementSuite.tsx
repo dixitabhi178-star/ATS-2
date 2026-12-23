@@ -4,18 +4,24 @@ import {
   BarChart3,
   Briefcase,
   Building2,
+  CalendarClock,
   ClipboardList,
   FileSignature,
   FileText,
+  History,
   Plus,
   Send,
+  ShieldAlert,
   UserCheck,
-  UserPlus,
   Users,
   Video,
 } from 'lucide-react';
 import {ClientAccount} from '../../../types/ats';
 import {useAts} from '../../../context/AtsContext';
+import {
+  filterAuthorizedClients,
+  resolveClientRoleTier,
+} from '../../../utils/clientAccessControl';
 import {
   ClientMgmtTabId,
   CM_TOKENS,
@@ -30,15 +36,17 @@ import {ClientContactModal} from './ClientContactModal';
 import {ClientJobOrderModal} from './ClientJobOrderModal';
 import {
   ClientActivitiesModule,
+  ClientContactsModule,
   ClientDocumentsModule,
+  ClientFollowUpsModule,
   ClientInterviewsModule,
   ClientJobOrdersModule,
   ClientNotesModule,
   ClientOffersModule,
+  ClientOwnershipHistoryModule,
   ClientPlacementsModule,
   ClientReportsModule,
   ClientSubmissionsModule,
-  ClientContactsModule,
 } from './ClientGlobalModules';
 
 interface ClientManagementSuiteProps {
@@ -47,23 +55,36 @@ interface ClientManagementSuiteProps {
   hideSubNav?: boolean;
 }
 
-const SUITE_TABS: {
+type SuiteTabDef = {
   id: ClientMgmtTabId;
   label: string;
   icon: React.ComponentType<{className?: string}>;
-}[] = [
+};
+
+const SUITE_TABS: SuiteTabDef[] = [
   {id: 'all-clients', label: 'All Clients', icon: Building2},
   {id: 'add-client', label: 'Add New Client', icon: Plus},
-  {id: 'contacts', label: 'Client Contacts (POC)', icon: Users},
+  {id: 'contacts', label: 'Client Contacts / POC', icon: Users},
+  {id: 'follow-ups', label: 'Client Follow-ups', icon: CalendarClock},
   {id: 'job-orders', label: 'Client Job Orders', icon: Briefcase},
   {id: 'submissions', label: 'Client Submissions', icon: Send},
   {id: 'interviews', label: 'Client Interviews', icon: Video},
   {id: 'offers', label: 'Client Offers', icon: FileSignature},
   {id: 'placements', label: 'Client Placements', icon: UserCheck},
   {id: 'activities', label: 'Client Activities', icon: Activity},
+  {id: 'history', label: 'Client History', icon: History},
   {id: 'documents', label: 'Client Documents', icon: FileText},
   {id: 'notes', label: 'Client Notes', icon: ClipboardList},
   {id: 'reports', label: 'Client Reports', icon: BarChart3},
+];
+
+const SALES_EXEC_TABS: SuiteTabDef[] = [
+  {id: 'all-clients', label: 'My Clients', icon: Building2},
+  {id: 'add-client', label: 'Add New Client', icon: Plus},
+  {id: 'contacts', label: 'Client Contacts / POC', icon: Users},
+  {id: 'follow-ups', label: 'Client Follow-ups', icon: CalendarClock},
+  {id: 'activities', label: 'Client Activities', icon: Activity},
+  {id: 'history', label: 'Client History', icon: History},
 ];
 
 export function ClientManagementSuite({
@@ -71,8 +92,16 @@ export function ClientManagementSuite({
   onNavigateTab,
   hideSubNav = false,
 }: ClientManagementSuiteProps) {
-  const {clients, requirements, currentUser, pushNotification} = useAts();
+  const {
+    clients,
+    managedUsers,
+    currentUser,
+    pushNotification,
+    logClientSecurityEvent,
+  } = useAts();
   const perms = useMemo(() => getClientPermissions(currentUser), [currentUser]);
+  const roleTier = useMemo(() => resolveClientRoleTier(currentUser), [currentUser]);
+  const visibleTabs = roleTier === 'sales-exec' ? SALES_EXEC_TABS : SUITE_TABS;
 
   const [activeTab, setActiveTab] = useState<ClientMgmtTabId>(initialTab);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
@@ -83,6 +112,7 @@ export function ClientManagementSuite({
   const [postSaveJobClient, setPostSaveJobClient] = useState<ClientAccount | null>(null);
 
   const notifiedKeysRef = useRef<Set<string>>(new Set());
+  const deniedLoggedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -92,27 +122,15 @@ export function ClientManagementSuite({
     }
   }, [initialTab]);
 
-  // RBAC: Recruiters only see clients connected to their assigned jobs
-  const visibleClients = useMemo(() => {
-    if (!perms.isRecruiter) return clients;
-    const myName = (currentUser?.name || '').toLowerCase();
-    const myClientNames = new Set(
-      requirements
-        .filter((r) => {
-          if (r.sendClientToRecruiter === false) return false;
-          const assigned = (r.assignedRecruiter || '').toLowerCase();
-          return myName && (assigned.includes(myName) || assigned === 'recruiter');
-        })
-        .map((r) => r.client.trim().toLowerCase())
-    );
-    const filtered = clients.filter((c) =>
-      myClientNames.has(c.companyName.trim().toLowerCase())
-    );
-    return filtered;
-  }, [clients, requirements, perms.isRecruiter, currentUser?.name]);
+  // Strict RBAC record-level filtering across all roles
+  const visibleClients = useMemo(
+    () => filterAuthorizedClients(clients, currentUser, managedUsers),
+    [clients, currentUser, managedUsers]
+  );
 
-  // Automation: Contract-expiry alerts and due follow-up reminders
+  // Automation: Contract-expiry alerts and due follow-up reminders (only for authorized clients)
   useEffect(() => {
+    if (roleTier === 'recruitment') return;
     const today = todayIso();
     const notified = notifiedKeysRef.current;
 
@@ -120,6 +138,7 @@ export function ClientManagementSuite({
       if (
         c.status !== 'Inactive' &&
         c.status !== 'Blacklisted' &&
+        c.status !== 'Draft' &&
         isContractExpiringSoon(c.contractEndDate, 30)
       ) {
         const key = `contract-${c.id}-${c.contractEndDate}`;
@@ -149,12 +168,30 @@ export function ClientManagementSuite({
         }
       }
     }
-  }, [visibleClients, pushNotification]);
+  }, [visibleClients, pushNotification, roleTier]);
 
+  // Strictly resolve selectedClient ONLY from authorized visibleClients
   const selectedClient = useMemo(
-    () => (selectedClientId ? clients.find((c) => c.id === selectedClientId) || null : null),
-    [clients, selectedClientId]
+    () =>
+      selectedClientId
+        ? visibleClients.find((c) => c.id === selectedClientId) || null
+        : null,
+    [visibleClients, selectedClientId]
   );
+
+  const isDirectAccessDenied = Boolean(selectedClientId && !selectedClient);
+
+  useEffect(() => {
+    if (!isDirectAccessDenied || !selectedClientId) return;
+    const logKey = `${currentUser?.id || 'anon'}-${selectedClientId}`;
+    if (!deniedLoggedRef.current.has(logKey)) {
+      deniedLoggedRef.current.add(logKey);
+      logClientSecurityEvent(
+        'Access Denied',
+        `Blocked unauthorized client profile access (${selectedClientId}) for ${currentUser?.name || 'Unknown'}.`
+      );
+    }
+  }, [isDirectAccessDenied, selectedClientId, currentUser?.id, currentUser?.name, logClientSecurityEvent]);
 
   const handleTabClick = (tab: ClientMgmtTabId) => {
     if (tab === 'add-client' && !perms.canCreateClient) return;
@@ -165,8 +202,31 @@ export function ClientManagementSuite({
   };
 
   const handleViewClient = (clientId: string, tab: ClientProfileTab = 'overview') => {
+    const allowed = visibleClients.some((c) => c.id === clientId);
+    if (!allowed) {
+      logClientSecurityEvent(
+        'Access Denied',
+        `Blocked unauthorized view attempt on client ID ${clientId}.`
+      );
+      setSelectedClientId(clientId);
+      return;
+    }
     setProfileInitialTab(tab);
     setSelectedClientId(clientId);
+  };
+
+  const handleEditClient = (client: ClientAccount) => {
+    const allowed = visibleClients.some((c) => c.id === client.id);
+    if (!allowed) {
+      logClientSecurityEvent(
+        'Access Denied',
+        `Blocked unauthorized edit attempt on client ${client.clientCode || client.id}.`
+      );
+      return;
+    }
+    setEditingClient(client);
+    setSelectedClientId(null);
+    setActiveTab('add-client');
   };
 
   const handleClientSaved = (
@@ -193,6 +253,7 @@ export function ClientManagementSuite({
         (c) =>
           c.status !== 'Inactive' &&
           c.status !== 'Blacklisted' &&
+          c.status !== 'Draft' &&
           isContractExpiringSoon(c.contractEndDate, 30)
       ).length,
     [visibleClients]
@@ -211,24 +272,56 @@ export function ClientManagementSuite({
     return count;
   }, [visibleClients]);
 
-  const showTopSubNav = !hideSubNav && !selectedClient && activeTab !== 'add-client';
+  // Recruitment Team has NO access to Client Management by default
+  if (roleTier === 'recruitment') {
+    return (
+      <div className={`${CM_TOKENS.page} rounded-2xl border border-[#E6E0D4] p-6 sm:p-10`}>
+        <div className={`${CM_TOKENS.card} max-w-lg mx-auto p-8 text-center space-y-3`}>
+          <div className="w-12 h-12 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-bold text-[#161922]">Access Restricted</h2>
+          <p className="text-xs text-[#686051] leading-relaxed">
+            Client Management is restricted to Sales and Admin teams. Recruitment accounts ({perms.roleLabel}) do not have access to client records, contacts, or ownership details by default.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const showTopSubNav =
+    !hideSubNav && !selectedClient && !isDirectAccessDenied && activeTab !== 'add-client';
+
+  const headerTitle =
+    roleTier === 'sales-exec' && activeTab === 'all-clients'
+      ? 'My Clients'
+      : visibleTabs.find((t) => t.id === activeTab)?.label ||
+        SUITE_TABS.find((t) => t.id === activeTab)?.label ||
+        'All Clients';
 
   return (
     <div
       className={`${CM_TOKENS.page} rounded-2xl border border-[#E6E0D4] p-4 sm:p-6 space-y-5`}
     >
       {/* Suite Header */}
-      {!selectedClient && activeTab !== 'add-client' && (
+      {!selectedClient && !isDirectAccessDenied && activeTab !== 'add-client' && (
         <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 border-b border-[#E6E0D4] pb-4">
           <div className="space-y-1 min-w-0">
             <div className="text-[11px] font-semibold tracking-wider uppercase text-[#9A762B]">
-              Client Management
+              Client Management ·{' '}
+              {roleTier === 'admin'
+                ? 'Company-wide Access'
+                : roleTier === 'sales-manager'
+                ? 'Managed Team Clients'
+                : roleTier === 'sales-team-lead'
+                ? 'Assigned Team Clients'
+                : 'Private Account Access'}
             </div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#161922] font-display">
-              {SUITE_TABS.find((t) => t.id === activeTab)?.label || 'All Clients'}
+              {headerTitle}
             </h1>
             <p className="text-xs text-[#686051] tabular-nums">
-              {visibleClients.length} client accounts · Role: {perms.roleLabel}
+              {visibleClients.length} authorized client account{visibleClients.length === 1 ? '' : 's'} · Role: {perms.roleLabel}
               {expiringCount > 0 ? ` · ${expiringCount} expiring within 30d` : ''}
               {dueFollowUpsCount > 0 ? ` · ${dueFollowUpsCount} follow-ups due` : ''}
             </p>
@@ -251,13 +344,13 @@ export function ClientManagementSuite({
         </div>
       )}
 
-      {/* Horizontal 12-Section Navigation Bar */}
+      {/* Role-Aware Navigation Bar */}
       {showTopSubNav && (
         <nav
           aria-label="Client Management Sections"
           className="flex items-center gap-1 overflow-x-auto pb-1 border-b border-[#E6E0D4]"
         >
-          {SUITE_TABS.map((tab) => {
+          {visibleTabs.map((tab) => {
             if (tab.id === 'add-client' && !perms.canCreateClient) return null;
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -285,18 +378,31 @@ export function ClientManagementSuite({
       )}
 
       {/* Active View */}
-      {selectedClient ? (
+      {isDirectAccessDenied ? (
+        <div className={`${CM_TOKENS.card} max-w-lg mx-auto p-8 text-center space-y-3`}>
+          <div className="w-12 h-12 rounded-xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <h2 className="text-lg font-bold text-[#161922]">Access Denied</h2>
+          <p className="text-xs text-[#686051]">
+            You do not have permission to view this client account. This record belongs to another owner or team.
+          </p>
+          <button
+            type="button"
+            onClick={() => setSelectedClientId(null)}
+            className={CM_TOKENS.btnPrimary}
+          >
+            Return to My Clients
+          </button>
+        </div>
+      ) : selectedClient ? (
         <ClientProfileView
           client={selectedClient}
           clients={visibleClients}
           perms={perms}
           initialTab={profileInitialTab}
           onBack={() => setSelectedClientId(null)}
-          onEditClient={() => {
-            setEditingClient(selectedClient);
-            setSelectedClientId(null);
-            setActiveTab('add-client');
-          }}
+          onEditClient={() => handleEditClient(selectedClient)}
           onDeleted={() => {
             setSelectedClientId(null);
             setActiveTab('all-clients');
@@ -328,12 +434,19 @@ export function ClientManagementSuite({
           perms={perms}
           onAddClient={() => handleTabClick('add-client')}
           onViewClient={(id) => handleViewClient(id, 'overview')}
+          onEditClient={handleEditClient}
         />
       ) : activeTab === 'contacts' ? (
         <ClientContactsModule
           clients={visibleClients}
           perms={perms}
           onViewClient={(id) => handleViewClient(id, 'contacts')}
+        />
+      ) : activeTab === 'follow-ups' ? (
+        <ClientFollowUpsModule
+          clients={visibleClients}
+          perms={perms}
+          onViewClient={(id) => handleViewClient(id, 'activities')}
         />
       ) : activeTab === 'job-orders' ? (
         <ClientJobOrdersModule
@@ -348,7 +461,11 @@ export function ClientManagementSuite({
           onViewClient={(id) => handleViewClient(id, 'submissions')}
         />
       ) : activeTab === 'interviews' ? (
-        <ClientInterviewsModule />
+        <ClientInterviewsModule
+          clients={visibleClients}
+          perms={perms}
+          onViewClient={(id) => handleViewClient(id, 'interviews')}
+        />
       ) : activeTab === 'offers' ? (
         <ClientOffersModule
           clients={visibleClients}
@@ -366,6 +483,12 @@ export function ClientManagementSuite({
           clients={visibleClients}
           perms={perms}
           onViewClient={(id) => handleViewClient(id, 'activities')}
+        />
+      ) : activeTab === 'history' ? (
+        <ClientOwnershipHistoryModule
+          clients={visibleClients}
+          perms={perms}
+          onViewClient={(id) => handleViewClient(id, 'communication')}
         />
       ) : activeTab === 'documents' ? (
         <ClientDocumentsModule
@@ -387,7 +510,7 @@ export function ClientManagementSuite({
         />
       )}
 
-      {/* Post-save quick action modals ("Save & Add Contact" / "Save & Add Job") */}
+      {/* Post-save quick action modals */}
       <ClientContactModal
         open={Boolean(postSaveContactClient)}
         onClose={() => setPostSaveContactClient(null)}

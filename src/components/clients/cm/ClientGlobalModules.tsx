@@ -2,13 +2,17 @@ import React, {useMemo, useState} from 'react';
 import {Download, ExternalLink, Mail, Phone, Plus, Search} from 'lucide-react';
 import {ClientAccount, ClientContact} from '../../../types/ats';
 import {useAts} from '../../../context/AtsContext';
+import {
+  contactBelongsToAuthorizedClients,
+  recordMatchesAuthorizedClients,
+} from '../../../utils/clientAccessControl';
 import {exportCsv} from '../../shared/UIPrimitives';
 import {
   ClientPermissions,
   CM_TOKENS,
   exportRowsToExcel,
-  SALES_EXECUTIVES,
   statusColorClass,
+  todayIso,
 } from './cmTheme';
 import {ClientContactModal} from './ClientContactModal';
 import {ClientJobOrderModal} from './ClientJobOrderModal';
@@ -25,17 +29,15 @@ export function ClientContactsModule({clients, perms, onViewClient}: SharedModul
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ClientContact | null>(null);
 
-  const clientIds = new Set(clients.map((c) => c.id));
   const list = useMemo(() => {
     const q = search.trim().toLowerCase();
     return contacts.filter((ct) => {
       if (ct.isCompanyRecord || ct.archived) return false;
-      if (!perms.canViewAll && ct.clientId && !clientIds.has(ct.clientId)) return false;
+      if (!contactBelongsToAuthorizedClients(ct, clients)) return false;
       if (!q) return true;
       return `${ct.contactCode || ''} ${ct.name} ${ct.company} ${ct.email} ${ct.title}`.toLowerCase().includes(q);
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contacts, search, perms.canViewAll]);
+  }, [contacts, clients, search]);
 
   return (
     <div className="space-y-4">
@@ -66,7 +68,7 @@ export function ClientContactsModule({clients, perms, onViewClient}: SharedModul
           </thead>
           <tbody>
             {list.length === 0 ? (
-              <tr><td colSpan={7} className="py-10 text-center text-xs text-[#686051]">No client contacts found.</td></tr>
+              <tr><td colSpan={7} className="py-10 text-center text-xs text-[#686051]">No authorized client contacts found.</td></tr>
             ) : (
               list.map((ct) => (
                 <tr key={ct.id} className="hover:bg-[#FDFBF7]">
@@ -123,13 +125,216 @@ export function ClientContactsModule({clients, perms, onViewClient}: SharedModul
   );
 }
 
+export function ClientFollowUpsModule({clients, onViewClient}: SharedModuleProps) {
+  const [search, setSearch] = useState('');
+  const today = todayIso();
+
+  const list = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return clients
+      .flatMap((c) =>
+        (c.clientActivities || [])
+          .filter((a) => Boolean(a.nextFollowUpDate))
+          .map((a) => ({...a, clientId: c.id, clientCode: c.clientCode, owner: c.assignedSalesExecutive || c.owner}))
+      )
+      .filter((item) => {
+        if (!q) return true;
+        return `${item.clientName} ${item.clientCode || ''} ${item.contactPerson} ${item.description} ${item.owner || ''}`
+          .toLowerCase()
+          .includes(q);
+      })
+      .sort((a, b) => (a.nextFollowUpDate || '').localeCompare(b.nextFollowUpDate || ''));
+  }, [clients, search]);
+
+  return (
+    <div className="space-y-4">
+      <div className="relative max-w-md">
+        <Search className="w-3.5 h-3.5 text-[#8A8273] absolute left-3 top-2.5" />
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search follow-ups by client, contact, or owner..."
+          className={`${CM_TOKENS.input} pl-8`}
+        />
+      </div>
+      <div className={`${CM_TOKENS.card} overflow-x-auto`}>
+        <table className="w-full border-collapse">
+          <thead>
+            <tr>
+              <th className={CM_TOKENS.th}>Follow-up Date</th>
+              <th className={CM_TOKENS.th}>Client</th>
+              <th className={CM_TOKENS.th}>Contact</th>
+              <th className={CM_TOKENS.th}>Owner</th>
+              <th className={CM_TOKENS.th}>Type &amp; Summary</th>
+              <th className={CM_TOKENS.th}>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="py-10 text-center text-xs text-[#686051]">
+                  No follow-ups scheduled across your authorized clients yet. Open a client profile to schedule a follow-up.
+                </td>
+              </tr>
+            ) : (
+              list.map((f) => {
+                const isOverdue = Boolean(f.nextFollowUpDate && f.nextFollowUpDate < today && f.status !== 'Completed');
+                const isDueToday = Boolean(f.nextFollowUpDate && f.nextFollowUpDate === today && f.status !== 'Completed');
+                return (
+                  <tr key={f.id} className="hover:bg-[#FDFBF7]">
+                    <td className={`${CM_TOKENS.td} font-mono whitespace-nowrap`}>
+                      <span className={isOverdue ? 'text-[#991B1B] font-semibold' : isDueToday ? 'text-[#9A6700] font-semibold' : 'text-[#161922]'}>
+                        {f.nextFollowUpDate}
+                        {isOverdue ? ' · Overdue' : isDueToday ? ' · Today' : ''}
+                      </span>
+                    </td>
+                    <td className={CM_TOKENS.td}>
+                      <button
+                        type="button"
+                        onClick={() => onViewClient(f.clientId)}
+                        className="font-semibold text-[#161922] hover:text-[#9A762B]"
+                      >
+                        {f.clientName}
+                      </button>
+                      <div className="text-[11px] font-mono text-[#8A8273]">{f.clientCode || '—'}</div>
+                    </td>
+                    <td className={CM_TOKENS.td}>{f.contactPerson || '—'}</td>
+                    <td className={CM_TOKENS.td}>{f.owner || f.assignedEmployee || '—'}</td>
+                    <td className={CM_TOKENS.td}>
+                      <span className="font-medium">{f.activityType}:</span> {f.description}
+                    </td>
+                    <td className={CM_TOKENS.td}>
+                      <span className={statusColorClass(f.status)}>{f.status}</span>
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function ClientOwnershipHistoryModule({clients, onViewClient}: SharedModuleProps) {
+  const [search, setSearch] = useState('');
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const collected = clients.flatMap((c) => {
+      const entries = c.ownershipHistory && c.ownershipHistory.length > 0
+        ? c.ownershipHistory
+        : [
+            {
+              id: `init-${c.id}`,
+              activity: 'Client Created' as const,
+              timestamp: c.createdAt || '',
+              actor: c.createdBy || c.owner || 'System',
+              previousOwner: undefined,
+              newOwner: c.assignedSalesExecutive || c.owner || '',
+              assignedManager: c.assignedSalesManager || '—',
+              assignedTeamLead: c.assignedSalesTeamLead || '—',
+              details: 'Initial client ownership record',
+            },
+          ];
+      return entries.map((e) => ({
+        ...e,
+        clientId: c.id,
+        clientCode: c.clientCode || c.id,
+        companyName: c.companyName,
+      }));
+    });
+
+    return collected
+      .filter((r) => {
+        if (!q) return true;
+        return `${r.clientCode} ${r.companyName} ${r.activity} ${r.previousOwner || ''} ${r.newOwner || ''} ${r.actor} ${r.assignedManager || ''} ${r.assignedTeamLead || ''}`
+          .toLowerCase()
+          .includes(q);
+      })
+      .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+  }, [clients, search]);
+
+  return (
+    <div className="space-y-4">
+      <div className="relative max-w-md">
+        <Search className="w-3.5 h-3.5 text-[#8A8273] absolute left-3 top-2.5" />
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search ownership history by client, owner, or actor..."
+          className={`${CM_TOKENS.input} pl-8`}
+        />
+      </div>
+      <div className={`${CM_TOKENS.card} overflow-x-auto`}>
+        <table className="w-full border-collapse">
+          <thead>
+            <tr>
+              <th className={CM_TOKENS.th}>Date &amp; Time</th>
+              <th className={CM_TOKENS.th}>Client</th>
+              <th className={CM_TOKENS.th}>Activity</th>
+              <th className={CM_TOKENS.th}>Previous Owner</th>
+              <th className={CM_TOKENS.th}>New Owner</th>
+              <th className={CM_TOKENS.th}>Assigned Manager</th>
+              <th className={CM_TOKENS.th}>Team Lead</th>
+              <th className={CM_TOKENS.th}>Action By</th>
+              <th className={CM_TOKENS.th}>Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={9} className="py-10 text-center text-xs text-[#686051]">
+                  No client ownership history records available yet.
+                </td>
+              </tr>
+            ) : (
+              rows.map((r) => (
+                <tr key={r.id} className="hover:bg-[#FDFBF7]">
+                  <td className={`${CM_TOKENS.td} font-mono whitespace-nowrap text-[#686051]`}>
+                    {r.timestamp || '—'}
+                  </td>
+                  <td className={CM_TOKENS.td}>
+                    <button
+                      type="button"
+                      onClick={() => onViewClient(r.clientId)}
+                      className="font-semibold text-[#161922] hover:text-[#9A762B]"
+                    >
+                      {r.companyName}
+                    </button>
+                    <div className="text-[11px] font-mono text-[#9A762B]">{r.clientCode}</div>
+                  </td>
+                  <td className={`${CM_TOKENS.td} font-semibold whitespace-nowrap`}>{r.activity}</td>
+                  <td className={CM_TOKENS.td}>{r.previousOwner || '—'}</td>
+                  <td className={`${CM_TOKENS.td} font-medium text-[#161922]`}>{r.newOwner || '—'}</td>
+                  <td className={CM_TOKENS.td}>{r.assignedManager || '—'}</td>
+                  <td className={CM_TOKENS.td}>{r.assignedTeamLead || '—'}</td>
+                  <td className={CM_TOKENS.td}>{r.actor}</td>
+                  <td className={`${CM_TOKENS.td} text-[#686051]`}>{r.details || '—'}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export function ClientJobOrdersModule({clients, perms, onViewClient}: SharedModuleProps) {
   const {requirements} = useAts();
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
 
-  const list = requirements.filter((r) =>
-    `${r.code} ${r.title} ${r.client} ${r.location}`.toLowerCase().includes(search.toLowerCase())
+  const list = useMemo(
+    () =>
+      requirements.filter(
+        (r) =>
+          recordMatchesAuthorizedClients(r.client, clients) &&
+          `${r.code} ${r.title} ${r.client} ${r.location}`.toLowerCase().includes(search.toLowerCase())
+      ),
+    [requirements, clients, search]
   );
 
   return (
@@ -160,7 +365,7 @@ export function ClientJobOrdersModule({clients, perms, onViewClient}: SharedModu
           </thead>
           <tbody>
             {list.length === 0 ? (
-              <tr><td colSpan={7} className="py-10 text-center text-xs text-[#686051]">No client job orders found.</td></tr>
+              <tr><td colSpan={7} className="py-10 text-center text-xs text-[#686051]">No authorized client job orders found.</td></tr>
             ) : (
               list.map((j) => (
                 <tr key={j.id} className="hover:bg-[#FDFBF7]">
@@ -193,8 +398,13 @@ export function ClientJobOrdersModule({clients, perms, onViewClient}: SharedModu
   );
 }
 
-export function ClientSubmissionsModule({perms}: SharedModuleProps) {
+export function ClientSubmissionsModule({clients, perms}: SharedModuleProps) {
   const {submissions} = useAts();
+  const list = useMemo(
+    () => submissions.filter((s) => recordMatchesAuthorizedClients(s.client, clients)),
+    [submissions, clients]
+  );
+
   return (
     <div className={`${CM_TOKENS.card} overflow-x-auto`}>
       <table className="w-full border-collapse">
@@ -210,10 +420,10 @@ export function ClientSubmissionsModule({perms}: SharedModuleProps) {
           </tr>
         </thead>
         <tbody>
-          {submissions.length === 0 ? (
-            <tr><td colSpan={7} className="py-10 text-center text-xs text-[#686051]">No submissions yet.</td></tr>
+          {list.length === 0 ? (
+            <tr><td colSpan={7} className="py-10 text-center text-xs text-[#686051]">No authorized submissions yet.</td></tr>
           ) : (
-            submissions.map((s) => (
+            list.map((s) => (
               <tr key={s.id} className="hover:bg-[#FDFBF7]">
                 <td className={`${CM_TOKENS.td} font-mono text-[#9A762B]`}>{s.submissionCode || s.id}</td>
                 <td className={`${CM_TOKENS.td} font-semibold`}>{s.candidateName}</td>
@@ -231,8 +441,13 @@ export function ClientSubmissionsModule({perms}: SharedModuleProps) {
   );
 }
 
-export function ClientInterviewsModule() {
+export function ClientInterviewsModule({clients}: SharedModuleProps) {
   const {interviews} = useAts();
+  const list = useMemo(
+    () => interviews.filter((i) => recordMatchesAuthorizedClients(i.client, clients)),
+    [interviews, clients]
+  );
+
   return (
     <div className={`${CM_TOKENS.card} overflow-x-auto`}>
       <table className="w-full border-collapse">
@@ -249,10 +464,10 @@ export function ClientInterviewsModule() {
           </tr>
         </thead>
         <tbody>
-          {interviews.length === 0 ? (
-            <tr><td colSpan={8} className="py-10 text-center text-xs text-[#686051]">No interviews scheduled yet.</td></tr>
+          {list.length === 0 ? (
+            <tr><td colSpan={8} className="py-10 text-center text-xs text-[#686051]">No authorized interviews scheduled yet.</td></tr>
           ) : (
-            interviews.map((i) => (
+            list.map((i) => (
               <tr key={i.id} className="hover:bg-[#FDFBF7]">
                 <td className={`${CM_TOKENS.td} font-mono text-[#9A762B]`}>{i.interviewCode || i.id}</td>
                 <td className={CM_TOKENS.td}>{i.client}</td>
@@ -271,8 +486,13 @@ export function ClientInterviewsModule() {
   );
 }
 
-export function ClientOffersModule({perms}: SharedModuleProps) {
+export function ClientOffersModule({clients, perms}: SharedModuleProps) {
   const {offers} = useAts();
+  const list = useMemo(
+    () => offers.filter((o) => recordMatchesAuthorizedClients(o.client, clients)),
+    [offers, clients]
+  );
+
   return (
     <div className={`${CM_TOKENS.card} overflow-x-auto`}>
       <table className="w-full border-collapse">
@@ -287,10 +507,10 @@ export function ClientOffersModule({perms}: SharedModuleProps) {
           </tr>
         </thead>
         <tbody>
-          {offers.length === 0 ? (
-            <tr><td colSpan={6} className="py-10 text-center text-xs text-[#686051]">No client offers yet.</td></tr>
+          {list.length === 0 ? (
+            <tr><td colSpan={6} className="py-10 text-center text-xs text-[#686051]">No authorized client offers yet.</td></tr>
           ) : (
-            offers.map((o) => (
+            list.map((o) => (
               <tr key={o.id} className="hover:bg-[#FDFBF7]">
                 <td className={`${CM_TOKENS.td} font-semibold`}>{o.candidateName}</td>
                 <td className={CM_TOKENS.td}>{o.client}</td>
@@ -307,8 +527,13 @@ export function ClientOffersModule({perms}: SharedModuleProps) {
   );
 }
 
-export function ClientPlacementsModule({perms}: SharedModuleProps) {
+export function ClientPlacementsModule({clients, perms}: SharedModuleProps) {
   const {placements} = useAts();
+  const list = useMemo(
+    () => placements.filter((p) => recordMatchesAuthorizedClients(p.client, clients)),
+    [placements, clients]
+  );
+
   return (
     <div className={`${CM_TOKENS.card} overflow-x-auto`}>
       <table className="w-full border-collapse">
@@ -323,10 +548,10 @@ export function ClientPlacementsModule({perms}: SharedModuleProps) {
           </tr>
         </thead>
         <tbody>
-          {placements.length === 0 ? (
-            <tr><td colSpan={6} className="py-10 text-center text-xs text-[#686051]">No client placements yet.</td></tr>
+          {list.length === 0 ? (
+            <tr><td colSpan={6} className="py-10 text-center text-xs text-[#686051]">No authorized client placements yet.</td></tr>
           ) : (
-            placements.map((p) => (
+            list.map((p) => (
               <tr key={p.id} className="hover:bg-[#FDFBF7]">
                 <td className={`${CM_TOKENS.td} font-semibold`}>{p.candidateName}</td>
                 <td className={CM_TOKENS.td}>{p.client}</td>
@@ -361,7 +586,7 @@ export function ClientActivitiesModule({clients, onViewClient}: SharedModuleProp
         </thead>
         <tbody>
           {all.length === 0 ? (
-            <tr><td colSpan={7} className="py-10 text-center text-xs text-[#686051]">No client activities logged yet. Open any client profile to log calls, emails, meetings, or follow-ups.</td></tr>
+            <tr><td colSpan={7} className="py-10 text-center text-xs text-[#686051]">No client activities logged yet. Open any authorized client profile to log calls, emails, meetings, or follow-ups.</td></tr>
           ) : (
             all.map((a) => (
               <tr key={a.id} className="hover:bg-[#FDFBF7]">
@@ -425,7 +650,7 @@ export function ClientNotesModule({clients, onViewClient}: SharedModuleProps) {
     <div className="space-y-3">
       {all.length === 0 ? (
         <div className={`${CM_TOKENS.card} p-10 text-center text-xs text-[#686051]`}>
-          No client notes saved yet. Open any client profile to add internal notes.
+          No client notes saved yet. Open any authorized client profile to add internal notes.
         </div>
       ) : (
         all.map((n) => (
@@ -467,12 +692,14 @@ export function ClientReportsModule({clients, perms}: SharedModuleProps) {
   const {contacts, requirements, submissions, interviews, placements} = useAts();
   const [selected, setSelected] = useState<ReportType>('All Clients Report');
 
+  // Strict privacy: every report only aggregates records belonging to authorized `clients`
   const rows: Record<string, string | number | undefined>[] = useMemo(() => {
     switch (selected) {
       case 'Active / Inactive Clients Report':
         return clients.map((c) => ({
           'Client ID': c.clientCode || c.id,
           Company: c.companyName,
+          Owner: c.assignedSalesExecutive || c.owner,
           Status: c.status || 'Active',
           Priority: c.accountPriority || 'High',
           'Contract End': c.contractEndDate || '—',
@@ -495,33 +722,42 @@ export function ClientReportsModule({clients, perms}: SharedModuleProps) {
           Submissions: submissions.filter((s) => s.client.toLowerCase().includes(c.companyName.toLowerCase())).length,
         }));
       case 'Client Interview Report':
-        return interviews.map((i) => ({
-          'Interview ID': i.interviewCode || i.id,
-          Client: i.client,
-          Candidate: i.candidateName,
-          Round: i.round,
-          Date: i.date,
-          Status: i.status,
-        }));
+        return interviews
+          .filter((i) => recordMatchesAuthorizedClients(i.client, clients))
+          .map((i) => ({
+            'Interview ID': i.interviewCode || i.id,
+            Client: i.client,
+            Candidate: i.candidateName,
+            Round: i.round,
+            Date: i.date,
+            Status: i.status,
+          }));
       case 'Client Placement Report':
-        return placements.map((p) => ({
-          Candidate: p.candidateName,
-          Client: p.client,
-          Role: p.reqTitle,
-          'Start Date': p.startDate,
-          ...(perms.canSeeBillRate ? {'Bill Rate': `$${p.billRate}/hr`} : {}),
-          Status: p.invoiceStatus,
-        }));
-      case 'Sales Executive Performance':
-        return SALES_EXECUTIVES.map((exec) => {
+        return placements
+          .filter((p) => recordMatchesAuthorizedClients(p.client, clients))
+          .map((p) => ({
+            Candidate: p.candidateName,
+            Client: p.client,
+            Role: p.reqTitle,
+            'Start Date': p.startDate,
+            ...(perms.canSeeBillRate ? {'Bill Rate': `$${p.billRate}/hr`} : {}),
+            Status: p.invoiceStatus,
+          }));
+      case 'Sales Executive Performance': {
+        const owners = Array.from(
+          new Set(clients.map((c) => c.assignedSalesExecutive || c.owner).filter(Boolean))
+        );
+        return owners.map((exec) => {
           const owned = clients.filter((c) => (c.assignedSalesExecutive || c.owner) === exec);
           return {
             'Sales Executive': exec,
             'Clients Owned': owned.length,
             Active: owned.filter((c) => (c.status || 'Active') === 'Active').length,
+            Draft: owned.filter((c) => c.status === 'Draft').length,
             'Active Jobs': owned.reduce((acc, c) => acc + (c.activeReqs || 0), 0),
           };
         });
+      }
       case 'Client Follow-up Report':
         return clients.flatMap((c) =>
           (c.clientActivities || [])
@@ -538,6 +774,7 @@ export function ClientReportsModule({clients, perms}: SharedModuleProps) {
         return clients.map((c) => ({
           'Client ID': c.clientCode || c.id,
           Company: c.companyName,
+          Owner: c.assignedSalesExecutive || c.owner,
           Source: c.clientSource || 'LinkedIn',
           'Acquisition Date': c.dateOfAcquisition || c.createdAt || '—',
           Relationship: c.relationshipType || 'New',
@@ -555,7 +792,7 @@ export function ClientReportsModule({clients, perms}: SharedModuleProps) {
         );
       case 'Client Contact Report':
         return contacts
-          .filter((ct) => !ct.isCompanyRecord && !ct.archived)
+          .filter((ct) => !ct.isCompanyRecord && !ct.archived && contactBelongsToAuthorizedClients(ct, clients))
           .map((ct) => ({
             'Contact ID': ct.contactCode || ct.id,
             Name: ct.name,
@@ -569,10 +806,10 @@ export function ClientReportsModule({clients, perms}: SharedModuleProps) {
         return clients.map((c) => ({
           'Client ID': c.clientCode || c.id,
           Company: c.companyName,
+          'Client Owner': c.assignedSalesExecutive || c.owner,
           Industry: c.industry,
           Type: c.clientType || 'Direct Client',
           'Primary POC': c.primaryContact,
-          'Assigned Sales': c.assignedSalesExecutive || c.owner,
           Status: c.status || 'Active',
         }));
     }
@@ -625,7 +862,7 @@ export function ClientReportsModule({clients, perms}: SharedModuleProps) {
           </thead>
           <tbody>
             {rows.length === 0 ? (
-              <tr><td colSpan={Math.max(1, headers.length)} className="py-10 text-center text-xs text-[#686051]">No records available for {selected}.</td></tr>
+              <tr><td colSpan={Math.max(1, headers.length)} className="py-10 text-center text-xs text-[#686051]">No authorized records available for {selected}.</td></tr>
             ) : (
               rows.map((r, idx) => (
                 <tr key={idx} className="hover:bg-[#FDFBF7]">

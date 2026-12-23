@@ -41,6 +41,20 @@ import {
   StatusText,
   statusTone,
 } from '../shared/UIPrimitives';
+import {
+  filterRecruitmentCandidates,
+  filterRecruitmentFollowUps,
+  filterRecruitmentInterviews,
+  filterRecruitmentJobs,
+  filterRecruitmentOffers,
+  filterRecruitmentPlacements,
+  filterRecruitmentSubmissions,
+  filterRecruitmentTasks,
+} from '../../utils/recruitmentAccessControl';
+import {
+  filterSalesClients,
+  filterSalesFollowUps,
+} from '../../utils/salesAccessControl';
 
 const INTERVIEW_ROUNDS = [
   '1. Recruiter Screening',
@@ -60,13 +74,31 @@ const INTERVIEW_ROUNDS = [
 /* -------------------------------------------------------------------------- */
 export function InterviewManagementPage() {
   const {
-    interviews,
-    candidates,
-    requirements,
+    interviews: allInterviews,
+    candidates: allCandidates,
+    requirements: allRequirements,
+    submissions: allSubmissions,
     addInterview,
     openCandidateModal,
     currentUser,
+    accessProfile,
   } = useAts();
+  const requirements = useMemo(
+    () => filterRecruitmentJobs(allRequirements, accessProfile.recruitmentScope),
+    [allRequirements, accessProfile.recruitmentScope]
+  );
+  const candidates = useMemo(
+    () => filterRecruitmentCandidates(allCandidates, accessProfile.recruitmentScope, requirements),
+    [allCandidates, accessProfile.recruitmentScope, requirements]
+  );
+  const authorizedSubmissions = useMemo(
+    () => filterRecruitmentSubmissions(allSubmissions, accessProfile.recruitmentScope, requirements),
+    [allSubmissions, accessProfile.recruitmentScope, requirements]
+  );
+  const interviews = useMemo(
+    () => filterRecruitmentInterviews(allInterviews, accessProfile.recruitmentScope, authorizedSubmissions),
+    [allInterviews, accessProfile.recruitmentScope, authorizedSubmissions]
+  );
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [titleFilter, setTitleFilter] = useState('All');
@@ -521,7 +553,19 @@ export function InterviewManagementPage() {
 /*  7. FOLLOW-UPS MANAGEMENT                                                  */
 /* -------------------------------------------------------------------------- */
 export function FollowUpsPage({scopeFilter}: {scopeFilter?: 'Recruitment' | 'Sales'}) {
-  const {followUps, candidates, addFollowUp, updateFollowUp, openCandidateModal, notify} = useAts();
+  const {
+    followUps: allFollowUps,
+    candidates: allCandidates,
+    clients: allClients,
+    requirements: allRequirements,
+    managedUsers,
+    currentUser,
+    accessProfile,
+    addFollowUp,
+    updateFollowUp,
+    openCandidateModal,
+    notify,
+  } = useAts();
   const [tab, setTab] = useState<'all' | 'Pending' | 'Due Today' | 'Overdue' | 'Completed'>('all');
   const [search, setSearch] = useState('');
   const [titleFilter, setTitleFilter] = useState('All');
@@ -537,10 +581,37 @@ export function FollowUpsPage({scopeFilter}: {scopeFilter?: 'Recruitment' | 'Sal
   const [companyOrReq, setCompanyOrReq] = useState('');
   const [dueDate, setDueDate] = useState('2026-12-20');
 
-  const scoped = useMemo(
-    () => (scopeFilter ? followUps.filter((f) => f.scope === scopeFilter) : followUps),
-    [followUps, scopeFilter]
+  const authorizedJobs = useMemo(
+    () => filterRecruitmentJobs(allRequirements, accessProfile.recruitmentScope),
+    [allRequirements, accessProfile.recruitmentScope]
   );
+  const candidates = useMemo(
+    () =>
+      accessProfile.canAccessRecruitment
+        ? filterRecruitmentCandidates(allCandidates, accessProfile.recruitmentScope, authorizedJobs)
+        : [],
+    [allCandidates, accessProfile.canAccessRecruitment, accessProfile.recruitmentScope, authorizedJobs]
+  );
+  const authorizedClients = useMemo(
+    () =>
+      accessProfile.canAccessSales
+        ? filterSalesClients(allClients, currentUser, managedUsers)
+        : [],
+    [allClients, accessProfile.canAccessSales, currentUser, managedUsers]
+  );
+  const scoped = useMemo(() => {
+    if (accessProfile.department === 'Sales' || scopeFilter === 'Sales') {
+      return accessProfile.canAccessSales
+        ? filterSalesFollowUps(allFollowUps, authorizedClients, accessProfile.salesScope)
+        : [];
+    }
+    if (accessProfile.department === 'Recruitment' || scopeFilter === 'Recruitment') {
+      return accessProfile.canAccessRecruitment
+        ? filterRecruitmentFollowUps(allFollowUps, accessProfile.recruitmentScope)
+        : [];
+    }
+    return allFollowUps;
+  }, [allFollowUps, accessProfile, scopeFilter, authorizedClients]);
 
   const pendingCount = scoped.filter((f) => f.status === 'Pending').length;
   const dueTodayCount = scoped.filter((f) => f.status === 'Due Today').length;
@@ -996,7 +1067,11 @@ export function FollowUpsPage({scopeFilter}: {scopeFilter?: 'Recruitment' | 'Sal
 /*  8. MY DAILY TASKS                                                         */
 /* -------------------------------------------------------------------------- */
 export function TasksPage() {
-  const {tasks, toggleTask} = useAts();
+  const {tasks: allTasks, toggleTask, accessProfile} = useAts();
+  const tasks = useMemo(
+    () => filterRecruitmentTasks(allTasks, accessProfile.recruitmentScope),
+    [allTasks, accessProfile.recruitmentScope]
+  );
 
   return (
     <div className="space-y-4">
@@ -1047,7 +1122,26 @@ export function TasksPage() {
 /*  9. REJECTED CANDIDATES                                                    */
 /* -------------------------------------------------------------------------- */
 export function RejectedCandidatesPage() {
-  const {candidates, submissions, updateCandidateStage, openCandidateModal} = useAts();
+  const {
+    candidates: allCandidates,
+    submissions: allSubmissions,
+    requirements: allRequirements,
+    updateCandidateStage,
+    openCandidateModal,
+    accessProfile,
+  } = useAts();
+  const authorizedJobs = useMemo(
+    () => filterRecruitmentJobs(allRequirements, accessProfile.recruitmentScope),
+    [allRequirements, accessProfile.recruitmentScope]
+  );
+  const candidates = useMemo(
+    () => filterRecruitmentCandidates(allCandidates, accessProfile.recruitmentScope, authorizedJobs),
+    [allCandidates, accessProfile.recruitmentScope, authorizedJobs]
+  );
+  const submissions = useMemo(
+    () => filterRecruitmentSubmissions(allSubmissions, accessProfile.recruitmentScope, authorizedJobs),
+    [allSubmissions, accessProfile.recruitmentScope, authorizedJobs]
+  );
   const [search, setSearch] = useState('');
 
   const rejectedSubs = submissions.filter((s) => {
@@ -1185,10 +1279,33 @@ export function RejectedCandidatesPage() {
 /*  10. OFFERED CANDIDATES                                                    */
 /* -------------------------------------------------------------------------- */
 export function OfferedCandidatesPage() {
-  const {candidates, offers, updateOfferStatus, convertOfferToPlacement, openCandidateModal, currentUser} = useAts();
-  const isRecruiter =
-    currentUser?.id === 'recruiter' ||
-    currentUser?.role?.trim().toLowerCase() === 'recruiter';
+  const {
+    candidates: allCandidates,
+    offers: allOffers,
+    requirements: allRequirements,
+    submissions: allSubmissions,
+    updateOfferStatus,
+    convertOfferToPlacement,
+    openCandidateModal,
+    accessProfile,
+  } = useAts();
+  const isRecruiter = accessProfile.recruitmentScope.tier === 'recruiter';
+  const authorizedJobs = useMemo(
+    () => filterRecruitmentJobs(allRequirements, accessProfile.recruitmentScope),
+    [allRequirements, accessProfile.recruitmentScope]
+  );
+  const candidates = useMemo(
+    () => filterRecruitmentCandidates(allCandidates, accessProfile.recruitmentScope, authorizedJobs),
+    [allCandidates, accessProfile.recruitmentScope, authorizedJobs]
+  );
+  const authorizedSubmissions = useMemo(
+    () => filterRecruitmentSubmissions(allSubmissions, accessProfile.recruitmentScope, authorizedJobs),
+    [allSubmissions, accessProfile.recruitmentScope, authorizedJobs]
+  );
+  const offers = useMemo(
+    () => filterRecruitmentOffers(allOffers, accessProfile.recruitmentScope, authorizedSubmissions),
+    [allOffers, accessProfile.recruitmentScope, authorizedSubmissions]
+  );
   const [search, setSearch] = useState('');
 
   const filteredOffers = offers.filter((o) => {
@@ -1364,7 +1481,31 @@ export function OfferedCandidatesPage() {
 /*  11. PLACEMENTS MANAGEMENT                                                 */
 /* -------------------------------------------------------------------------- */
 export function PlacementsPage() {
-  const {placements, candidates, updatePlacement, openCandidateModal} = useAts();
+  const {
+    placements: allPlacements,
+    candidates: allCandidates,
+    requirements: allRequirements,
+    submissions: allSubmissions,
+    updatePlacement,
+    openCandidateModal,
+    accessProfile,
+  } = useAts();
+  const authorizedJobs = useMemo(
+    () => filterRecruitmentJobs(allRequirements, accessProfile.recruitmentScope),
+    [allRequirements, accessProfile.recruitmentScope]
+  );
+  const candidates = useMemo(
+    () => filterRecruitmentCandidates(allCandidates, accessProfile.recruitmentScope, authorizedJobs),
+    [allCandidates, accessProfile.recruitmentScope, authorizedJobs]
+  );
+  const authorizedSubmissions = useMemo(
+    () => filterRecruitmentSubmissions(allSubmissions, accessProfile.recruitmentScope, authorizedJobs),
+    [allSubmissions, accessProfile.recruitmentScope, authorizedJobs]
+  );
+  const placements = useMemo(
+    () => filterRecruitmentPlacements(allPlacements, accessProfile.recruitmentScope, authorizedSubmissions),
+    [allPlacements, accessProfile.recruitmentScope, authorizedSubmissions]
+  );
   const [search, setSearch] = useState('');
   const [titleFilter, setTitleFilter] = useState('All');
   const [salesFilter, setSalesFilter] = useState('All');
@@ -1659,8 +1800,22 @@ export function PlacementsPage() {
 /*  12. SALES MANAGEMENT (Recruitment view-only card grid)                    */
 /* -------------------------------------------------------------------------- */
 export function RecruitmentSalesManagementPage() {
-  const {clients, requirements, placements, currentUser, setActiveSection, notify} = useAts();
+  const {clients, requirements, placements, currentUser, accessProfile, setActiveSection, notify} = useAts();
   const [search, setSearch] = useState('');
+
+  if (!accessProfile.canAccessSales) {
+    return (
+      <div className="bg-white border border-rose-200 rounded-2xl p-8 max-w-xl mx-auto text-center space-y-3">
+        <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+          <AlertCircle className="w-6 h-6" />
+        </div>
+        <h2 className="text-base font-bold text-slate-900">Access Restricted</h2>
+        <p className="text-xs text-slate-500">
+          Sales Management and private client records are restricted to authorized Sales and Admin roles.
+        </p>
+      </div>
+    );
+  }
 
   const isTrainee = (currentUser?.role || '').toLowerCase().includes('trainee');
 
@@ -1790,16 +1945,58 @@ export function RecruitmentSalesManagementPage() {
 /*  13. REPORTS & BUSINESS INTELLIGENCE (BI)                                  */
 /* -------------------------------------------------------------------------- */
 export function ReportsPage() {
-  const {candidates, clients, submissions, interviews, placements} = useAts();
+  const {
+    candidates: allCandidates,
+    clients: allClients,
+    requirements: allRequirements,
+    submissions: allSubmissions,
+    interviews: allInterviews,
+    placements: allPlacements,
+    accessProfile,
+  } = useAts();
+
+  const authorizedJobs = useMemo(
+    () => filterRecruitmentJobs(allRequirements, accessProfile.recruitmentScope),
+    [allRequirements, accessProfile.recruitmentScope]
+  );
+  const candidates = useMemo(
+    () => filterRecruitmentCandidates(allCandidates, accessProfile.recruitmentScope, authorizedJobs),
+    [allCandidates, accessProfile.recruitmentScope, authorizedJobs]
+  );
+  const submissions = useMemo(
+    () => filterRecruitmentSubmissions(allSubmissions, accessProfile.recruitmentScope, authorizedJobs),
+    [allSubmissions, accessProfile.recruitmentScope, authorizedJobs]
+  );
+  const interviews = useMemo(
+    () => filterRecruitmentInterviews(allInterviews, accessProfile.recruitmentScope, submissions),
+    [allInterviews, accessProfile.recruitmentScope, submissions]
+  );
+  const placements = useMemo(
+    () => filterRecruitmentPlacements(allPlacements, accessProfile.recruitmentScope, submissions),
+    [allPlacements, accessProfile.recruitmentScope, submissions]
+  );
+  const clients = accessProfile.canAccessSales ? allClients : [];
+
+  const groupKeys = accessProfile.canAccessSales
+    ? clients.slice(0, 6).map((cl) => cl.companyName)
+    : Array.from(new Set(submissions.map((s) => s.reqTitle).filter(Boolean))).slice(0, 6);
 
   const maxSubs = Math.max(
-    ...clients.map((cl) => submissions.filter((s) => s.client === cl.companyName).length),
+    ...groupKeys.map((k) =>
+      accessProfile.canAccessSales
+        ? submissions.filter((s) => s.client === k).length
+        : submissions.filter((s) => s.reqTitle === k).length
+    ),
     1
   );
-  const salesRows = clients.slice(0, 6).map((cl) => {
-    const subs = submissions.filter((s) => s.client === cl.companyName).length;
-    const hires = placements.filter((p) => p.client === cl.companyName).length;
-    return {name: cl.companyName, subs, hires, pct: Math.round((subs / maxSubs) * 100)};
+  const salesRows = groupKeys.map((k) => {
+    const subs = accessProfile.canAccessSales
+      ? submissions.filter((s) => s.client === k).length
+      : submissions.filter((s) => s.reqTitle === k).length;
+    const hires = accessProfile.canAccessSales
+      ? placements.filter((p) => p.client === k).length
+      : placements.filter((p) => p.reqTitle === k).length;
+    return {name: k, subs, hires, pct: Math.round((subs / maxSubs) * 100)};
   });
 
   const recruiterNames = Array.from(
@@ -2431,7 +2628,30 @@ export function NotificationsPage() {
 }
 
 export function MyPerformancePage() {
-  const {currentUser, submissions, interviews, placements} = useAts();
+  const {
+    currentUser,
+    requirements: allRequirements,
+    submissions: allSubmissions,
+    interviews: allInterviews,
+    placements: allPlacements,
+    accessProfile,
+  } = useAts();
+  const authorizedJobs = useMemo(
+    () => filterRecruitmentJobs(allRequirements, accessProfile.recruitmentScope),
+    [allRequirements, accessProfile.recruitmentScope]
+  );
+  const submissions = useMemo(
+    () => filterRecruitmentSubmissions(allSubmissions, accessProfile.recruitmentScope, authorizedJobs),
+    [allSubmissions, accessProfile.recruitmentScope, authorizedJobs]
+  );
+  const interviews = useMemo(
+    () => filterRecruitmentInterviews(allInterviews, accessProfile.recruitmentScope, submissions),
+    [allInterviews, accessProfile.recruitmentScope, submissions]
+  );
+  const placements = useMemo(
+    () => filterRecruitmentPlacements(allPlacements, accessProfile.recruitmentScope, submissions),
+    [allPlacements, accessProfile.recruitmentScope, submissions]
+  );
   const rows = [
     {metric: 'Submittal Velocity', current: submissions.length, target: 8, unit: 'submittals'},
     {metric: 'Interview Conversions', current: interviews.length, target: 4, unit: 'interviews'},

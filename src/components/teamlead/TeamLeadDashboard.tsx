@@ -17,12 +17,23 @@ import {useAts} from '../../context/AtsContext';
 import {AnySectionId} from '../../types/ats';
 import {PageHeader, StatusText, statusTone} from '../shared/UIPrimitives';
 import {TeamDiceCreditOverviewCard} from '../recruitment/DiceCreditWidgets';
+import {
+  filterRecruitmentCandidates,
+  filterRecruitmentFollowUps,
+  filterRecruitmentInterviews,
+  filterRecruitmentJobs,
+  filterRecruitmentOffers,
+  filterRecruitmentPlacements,
+  filterRecruitmentSubmissions,
+  filterRecruitmentTasks,
+} from '../../utils/recruitmentAccessControl';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 export function TeamLeadDashboard() {
   const {
     managedUsers,
+    accessProfile,
     requirements,
     candidates,
     submissions,
@@ -37,48 +48,87 @@ export function TeamLeadDashboard() {
     currentUser,
   } = useAts();
 
+  const recScope = accessProfile.recruitmentScope;
+
   const teamRecruiters = useMemo(
     () =>
       managedUsers.filter(
         (u) =>
           (u.department === 'Recruitment' || (u.departmentName || '').toLowerCase().includes('recruit')) &&
-          `${u.designation || ''} ${u.role}`.toLowerCase().includes('recruiter')
+          `${u.designation || ''} ${u.role}`.toLowerCase().includes('recruiter') &&
+          (recScope.tier === 'admin' ||
+            recScope.isGenericDemoLead ||
+            recScope.authorizedUserIds.has(u.id) ||
+            recScope.authorizedUserNames.has(u.name.trim().toLowerCase()))
       ),
-    [managedUsers]
+    [managedUsers, recScope]
+  );
+
+  const scopedJobs = useMemo(
+    () => filterRecruitmentJobs(requirements, recScope),
+    [requirements, recScope]
+  );
+  const scopedCandidates = useMemo(
+    () => filterRecruitmentCandidates(candidates, recScope, scopedJobs),
+    [candidates, recScope, scopedJobs]
+  );
+  const scopedSubmissions = useMemo(
+    () => filterRecruitmentSubmissions(submissions, recScope, scopedJobs),
+    [submissions, recScope, scopedJobs]
+  );
+  const scopedInterviews = useMemo(
+    () => filterRecruitmentInterviews(interviews, recScope, scopedSubmissions),
+    [interviews, recScope, scopedSubmissions]
+  );
+  const scopedOffers = useMemo(
+    () => filterRecruitmentOffers(offers, recScope, scopedSubmissions),
+    [offers, recScope, scopedSubmissions]
+  );
+  const scopedPlacements = useMemo(
+    () => filterRecruitmentPlacements(placements, recScope, scopedSubmissions),
+    [placements, recScope, scopedSubmissions]
+  );
+  const scopedFollowUps = useMemo(
+    () => filterRecruitmentFollowUps(followUps, recScope),
+    [followUps, recScope]
+  );
+  const scopedTasks = useMemo(
+    () => filterRecruitmentTasks(tasks, recScope),
+    [tasks, recScope]
   );
 
   const stats = useMemo(() => {
     const today = todayIso();
     const activeRecruiters = teamRecruiters.filter((r) => r.status === 'Active').length;
     const inactiveRecruiters = teamRecruiters.length - activeRecruiters;
-    const activeJobs = requirements.filter((r) => r.status === 'Open' || r.status === 'Pending Approval').length;
-    const shortlisted = candidates.filter((c) => c.shortlisted || c.stage === 'Shortlisted').length;
-    const selected = candidates.filter((c) => c.stage === 'Offer' || c.stage === 'Placed').length + offers.length;
-    const offersReleased = offers.length;
-    const offersAccepted = offers.filter((o) => o.status === 'Accepted' || o.candidateResponse === 'Accepted').length;
-    const pendingFollowUps = followUps.filter((f) => f.status !== 'Completed' && f.status !== 'Cancelled').length;
-    const pendingTasks = tasks.filter((t) => !t.done).length;
-    const overdueTasks = tasks.filter((t) => !t.done && t.dueDate < today).length;
+    const activeJobs = scopedJobs.filter((r) => r.status === 'Open' || r.status === 'Pending Approval').length;
+    const shortlisted = scopedCandidates.filter((c) => c.shortlisted || c.stage === 'Shortlisted').length;
+    const selected = scopedCandidates.filter((c) => c.stage === 'Offer' || c.stage === 'Placed').length + scopedOffers.length;
+    const offersReleased = scopedOffers.length;
+    const offersAccepted = scopedOffers.filter((o) => o.status === 'Accepted' || o.candidateResponse === 'Accepted').length;
+    const pendingFollowUps = scopedFollowUps.filter((f) => f.status !== 'Completed' && f.status !== 'Cancelled').length;
+    const pendingTasks = scopedTasks.filter((t) => !t.done).length;
+    const overdueTasks = scopedTasks.filter((t) => !t.done && t.dueDate < today).length;
 
     return {
       totalRecruiters: teamRecruiters.length,
       activeRecruiters,
       inactiveRecruiters,
-      assignedJobs: requirements.length,
+      assignedJobs: scopedJobs.length,
       activeJobs,
-      totalCandidates: candidates.length,
+      totalCandidates: scopedCandidates.length,
       shortlisted,
-      submitted: submissions.length,
-      interviews: interviews.length,
+      submitted: scopedSubmissions.length,
+      interviews: scopedInterviews.length,
       selected,
       offersReleased,
       offersAccepted,
-      placements: placements.length,
+      placements: scopedPlacements.length,
       pendingFollowUps,
       pendingTasks,
       overdueTasks,
     };
-  }, [teamRecruiters, requirements, candidates, submissions, interviews, offers, placements, followUps, tasks]);
+  }, [teamRecruiters, scopedJobs, scopedCandidates, scopedSubmissions, scopedInterviews, scopedOffers, scopedPlacements, scopedFollowUps, scopedTasks]);
 
   const kpis: {
     label: string;
@@ -103,10 +153,10 @@ export function TeamLeadDashboard() {
     {label: 'Pending / Overdue Tasks', value: `${stats.pendingTasks} / ${stats.overdueTasks}`, target: 'my-tasks', accent: 'text-amber-700', icon: CheckSquare},
   ];
 
-  const pendingSubmissions = submissions.filter(
+  const pendingSubmissions = scopedSubmissions.filter(
     (s) => s.status === 'Pending TL Approval' || s.status === 'Pending Sales Review'
   );
-  const overdueTaskItems = tasks.filter((t) => !t.done && t.dueDate < todayIso());
+  const overdueTaskItems = scopedTasks.filter((t) => !t.done && t.dueDate < todayIso());
 
   const escalateOverdue = (taskTitle: string, owner: string) => {
     addTeamMessage({
@@ -255,10 +305,10 @@ export function TeamLeadDashboard() {
           ) : (
             <div className="divide-y divide-slate-100">
               {teamRecruiters.slice(0, 6).map((r) => {
-                const jobsCount = requirements.filter(
+                const jobsCount = scopedJobs.filter(
                   (j) => j.assignedRecruiter === r.name || j.assignedRecruiters?.includes(r.name)
                 ).length;
-                const subsCount = submissions.filter((s) => s.recruiter === r.name).length;
+                const subsCount = scopedSubmissions.filter((s) => s.recruiter === r.name).length;
                 return (
                   <div key={r.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                     <div>

@@ -1,5 +1,7 @@
 import React from 'react';
+import {ShieldAlert} from 'lucide-react';
 import {AtsProvider, useAts} from './context/AtsContext';
+import {isSectionAllowedForDepartment} from './utils/accessScope';
 import {LoginRoleSelector} from './components/auth/LoginRoleSelector';
 import {AppShell} from './components/layout/AppShell';
 import {RoleDashboardView} from './components/dashboards/RoleDashboardView';
@@ -96,7 +98,7 @@ import {ToastStack} from './components/shared/UIPrimitives';
 import {SalesSectionId} from './types/ats';
 
 function WorkspaceRouter() {
-  const {currentUser, activeSection, setActiveSection} = useAts();
+  const {currentUser, activeSection, setActiveSection, accessProfile} = useAts();
   const [showLegacyJobs, setShowLegacyJobs] = React.useState(false);
 
   if (!currentUser) {
@@ -108,8 +110,39 @@ function WorkspaceRouter() {
     );
   }
 
+  const getHomeSection = () => {
+    if (accessProfile.isAdmin) {
+      return currentUser.id === 'super-admin' ? 'sa-overview' : 'adm-overview';
+    }
+    if (accessProfile.department === 'Sales') return 'sales-overview';
+    return 'home';
+  };
+
   const renderContent = () => {
-    if (currentUser.department === 'Sales') {
+    if (!isSectionAllowedForDepartment(activeSection, accessProfile)) {
+      return (
+        <div className="bg-white border border-rose-200 rounded-2xl p-8 max-w-xl mx-auto mt-10 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-lg font-bold text-slate-900">Access Restricted</h2>
+            <p className="text-xs text-slate-500">
+              Your department ({accessProfile.department}) and role ({accessProfile.userRole}) do not have permission to view this section.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveSection(getHomeSection())}
+            className="inline-flex items-center justify-center px-4 py-2 text-xs font-semibold bg-indigo-600 text-white rounded-xl hover:bg-indigo-700"
+          >
+            Return to Dashboard
+          </button>
+        </div>
+      );
+    }
+
+    if (accessProfile.department === 'Sales') {
       return <SalesWorkspace section={activeSection as SalesSectionId} />;
     }
 
@@ -203,12 +236,14 @@ function WorkspaceRouter() {
       case 'cm-all-clients':
       case 'cm-add-client':
       case 'cm-contacts':
+      case 'cm-follow-ups':
       case 'cm-job-orders':
       case 'cm-submissions':
       case 'cm-interviews':
       case 'cm-offers':
       case 'cm-placements':
       case 'cm-activities':
+      case 'cm-history':
       case 'cm-documents':
       case 'cm-notes':
       case 'cm-reports': {

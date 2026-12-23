@@ -11,6 +11,7 @@ import {
   ClientAccount,
   ClientCommunicationRecord,
   ClientContact,
+  ClientOwnershipHistoryEntry,
   ClientPocSettings,
   CustomRole,
   Department,
@@ -52,7 +53,7 @@ import {
   TeamMessageRecord,
   TrainingModule,
 } from '../types/ats';
-import {ALL_ROLES} from '../data/roles';
+import {ALL_ROLES, DEMO_MANAGED_USERS} from '../data/roles';
 import {DEFAULT_DEPARTMENTS, DEFAULT_DESIGNATIONS, REMOVED_DESIGNATION_IDS} from '../data/adminDefaults';
 import {
   SEED_CALENDAR,
@@ -94,6 +95,19 @@ import {
   makeCreditIdempotencyKey,
   startOfMonthIso,
 } from '../utils/diceCredits';
+import {
+  canCreateClient,
+  canDeleteClient,
+  canEditClient,
+  canReassignClient,
+  resolveAutoOwnership,
+  resolveClientRoleTier,
+} from '../utils/clientAccessControl';
+import {
+  isSectionAllowedForDepartment,
+  LoginAccessProfile,
+  resolveLoginAccessProfile,
+} from '../utils/accessScope';
 import {
   ApiAccessLogEntry,
   SecurityAlertRecord,
@@ -463,7 +477,7 @@ const initialState = (): PersistedState => ({
   automationLogs: [],
   auditLogs: [],
   companies: [],
-  managedUsers: [],
+  managedUsers: DEMO_MANAGED_USERS,
   customRoles: DEFAULT_CUSTOM_ROLES,
   subscriptionPlans: DEFAULT_SUBSCRIPTION_PLANS,
   platformSettings: DEFAULT_PLATFORM_SETTINGS,
@@ -512,6 +526,7 @@ const initialState = (): PersistedState => ({
 
 interface AtsContextValue extends PersistedState {
   currentUser: RoleAccount | null;
+  accessProfile: LoginAccessProfile;
   selectedCandidateId: string | null;
   activeSearchJobId: string | null;
   toasts: ToastItem[];
@@ -597,6 +612,8 @@ interface AtsContextValue extends PersistedState {
   addClient: (client: ClientAccount) => void;
   updateClient: (id: string, patch: Partial<ClientAccount>) => void;
   deleteClient: (id: string) => void;
+  reassignClient: (clientId: string, newOwnerName: string, reason?: string) => boolean;
+  logClientSecurityEvent: (action: string, detail: string) => void;
   addContact: (contact: ClientContact) => void;
   updateContact: (id: string, patch: Partial<ClientContact>) => void;
   deleteContact: (id: string) => void;
@@ -797,6 +814,7 @@ interface AtsContextValue extends PersistedState {
     targetSubmissions: number;
     targetDate: string;
     instructions: string;
+    clientName?: string;
   }) => boolean;
   reassignJobAssignment: (
     assignmentId: string,
@@ -804,6 +822,7 @@ interface AtsContextValue extends PersistedState {
     newRecruiterId: string,
     reason: string
   ) => boolean;
+  removeJobAssignment: (assignmentId: string, reason?: string) => boolean;
   updateJobAssignmentProgress: (
     assignmentId: string,
     patch: {
@@ -846,6 +865,19 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
           merged.designations = merged.designations.filter(
             (d: DesignationRecord) => !REMOVED_DESIGNATION_IDS.includes(d.id)
           );
+        }
+        if (Array.isArray(merged.managedUsers)) {
+          const existingEmails = new Set(
+            merged.managedUsers.map((u: ManagedUser) => u.email.toLowerCase())
+          );
+          const missingDemoUsers = DEMO_MANAGED_USERS.filter(
+            (u) => !existingEmails.has(u.email.toLowerCase())
+          );
+          if (missingDemoUsers.length > 0) {
+            merged.managedUsers = [...merged.managedUsers, ...missingDemoUsers];
+          }
+        } else {
+          merged.managedUsers = DEMO_MANAGED_USERS;
         }
         if (!Array.isArray(merged.diceCreditAllocations) || merged.diceCreditAllocations.length === 0) {
           merged.diceCreditAllocations = SEED_DICE_ALLOCATIONS;
@@ -928,9 +960,42 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
     }
   }, [state]);
 
-  const currentUser = useMemo(
-    () => ALL_ROLES.find((r) => r.id === state.currentRoleId) || null,
-    [state.currentRoleId]
+  const currentUser = useMemo(() => {
+    const baseRole = ALL_ROLES.find((r) => r.id === state.currentRoleId) || null;
+    if (!baseRole) return null;
+    if (state.activeManagedEmail) {
+      const managed = state.managedUsers.find(
+        (u) => u.email.toLowerCase() === state.activeManagedEmail?.toLowerCase()
+      );
+      if (managed) {
+        const parts = managed.name.trim().split(/\s+/).filter(Boolean);
+        const initials =
+          parts.length >= 2
+            ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+            : managed.name.slice(0, 2).toUpperCase();
+        return {
+          ...baseRole,
+          name: managed.name,
+          initials,
+          email: managed.email,
+          department: managed.department || baseRole.department,
+          role: managed.role || baseRole.role,
+          location: managed.location || baseRole.location,
+        };
+      }
+    }
+    return baseRole;
+  }, [state.currentRoleId, state.activeManagedEmail, state.managedUsers]);
+
+  const accessProfile = useMemo(
+    () =>
+      resolveLoginAccessProfile(
+        currentUser,
+        state.managedUsers,
+        state.requirements,
+        state.clients
+      ),
+    [currentUser, state.managedUsers, state.requirements, state.clients]
   );
 
   const notify = (message: string, tone: 'info' | 'success' | 'warning' = 'info') => {
@@ -1415,8 +1480,23 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
     });
   };
 
-  const setActiveSection = (section: AnySectionId) =>
+  const setActiveSection = (section: AnySectionId) => {
+    if (currentUser && !isSectionAllowedForDepartment(section, accessProfile)) {
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(
+          prev,
+          'Access Control',
+          'Updated',
+          `Blocked cross-department route "${section}" for ${currentUser.name} (${accessProfile.department})`,
+          {result: 'Failed'}
+        ),
+      }));
+      notify('Access denied: cross-department view is restricted for your role.', 'warning');
+      return;
+    }
     setState((prev) => ({...prev, activeSection: section}));
+  };
 
   const launchSearchForJob = (jobIdOrCode: string) => {
     setActiveSearchJobId(jobIdOrCode);
@@ -2830,9 +2910,76 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
 
   // Clients CRUD with Automatic Contact Management Synchronization
   const addClient = (client: ClientAccount) => {
+    if (!canCreateClient(currentUser)) {
+      notify('Access denied: Recruitment Team does not have permission to create clients.', 'warning');
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(
+          prev,
+          'Client Management',
+          'Updated',
+          `Blocked unauthorized client creation attempt by ${currentUser?.name || 'Unknown'}`
+        ),
+      }));
+      return;
+    }
+
     const today = new Date().toISOString().slice(0, 10);
-    const clientCode = client.clientCode || `CLT-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
-    const normalizedClient: ClientAccount = {...client, clientCode};
+    const stamp = `${today} ${nowTime()}`;
+    const autoOwn = resolveAutoOwnership(currentUser, state.managedUsers);
+    const tier = resolveClientRoleTier(currentUser);
+    const isAdminOrMgr = tier === 'admin' || tier === 'sales-manager';
+
+    // Generate unique CL-xxxx ID if not provided
+    let clientCode = client.clientCode;
+    if (!clientCode) {
+      const maxNum = state.clients.reduce((max, c) => {
+        const m = (c.clientCode || '').match(/(\d+)$/);
+        const n = m ? Number(m[1]) : 0;
+        return n > max && n < 99999 ? n : max;
+      }, 0);
+      clientCode = `CL-${String(maxNum + 1).padStart(4, '0')}`;
+    }
+
+    // Automatic ownership enforcement: Sales Persons cannot override owner/manager/TL
+    const ownerName = isAdminOrMgr && client.owner ? client.owner : autoOwn.ownerName;
+    const ownerEmp = state.managedUsers.find(
+      (u) => u.name.trim().toLowerCase() === ownerName.trim().toLowerCase()
+    );
+    const ownerId = ownerEmp?.id || autoOwn.ownerId;
+    const assignedSalesManager =
+      isAdminOrMgr && client.assignedSalesManager
+        ? client.assignedSalesManager
+        : autoOwn.salesManager;
+    const assignedSalesTeamLead =
+      isAdminOrMgr && client.assignedSalesTeamLead
+        ? client.assignedSalesTeamLead
+        : autoOwn.salesTeamLead;
+
+    const initialOwnershipEntry: ClientOwnershipHistoryEntry = {
+      id: `coh-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      activity: client.status === 'Draft' ? 'Draft Saved' : 'Client Created',
+      details: `${client.companyName} created by ${currentUser?.name || ownerName}`,
+      newOwner: ownerName,
+      assignedManager: assignedSalesManager,
+      assignedTeamLead: assignedSalesTeamLead,
+      actor: currentUser?.name || ownerName,
+      timestamp: stamp,
+    };
+
+    const normalizedClient: ClientAccount = {
+      ...client,
+      clientCode,
+      owner: ownerName,
+      ownerId,
+      assignedSalesExecutive: ownerName,
+      assignedSalesManager,
+      assignedSalesTeamLead,
+      createdBy: currentUser?.name || ownerName,
+      createdById: autoOwn.ownerId,
+      createdAt: client.createdAt || stamp,
+      ownershipHistory: [initialOwnershipEntry, ...(client.ownershipHistory || [])],
+    };
     const websiteDomain = extractNormalizedDomain(normalizedClient.website);
     const emailDomain = extractNormalizedDomain(normalizedClient.email);
 
@@ -2961,10 +3108,39 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
   };
 
   const updateClient = (id: string, patch: Partial<ClientAccount>) => {
+    const targetClient = state.clients.find((c) => c.id === id);
+    if (!targetClient) return;
+    if (!canEditClient(targetClient, currentUser, state.managedUsers)) {
+      notify('Access denied: You do not have permission to edit this client.', 'warning');
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(
+          prev,
+          'Client Management',
+          'Updated',
+          `Blocked unauthorized edit attempt on ${targetClient.companyName} by ${currentUser?.name || 'Unknown'}`
+        ),
+      }));
+      return;
+    }
+
+    const tier = resolveClientRoleTier(currentUser);
+    const safePatch: Partial<ClientAccount> =
+      tier === 'sales-exec'
+        ? {
+            ...patch,
+            owner: targetClient.owner,
+            ownerId: targetClient.ownerId,
+            assignedSalesExecutive: targetClient.assignedSalesExecutive,
+            assignedSalesManager: targetClient.assignedSalesManager,
+            assignedSalesTeamLead: targetClient.assignedSalesTeamLead,
+          }
+        : patch;
+
     setState((prev) => {
       const existing = prev.clients.find((c) => c.id === id);
       if (!existing) return prev;
-      const updated: ClientAccount = {...existing, ...patch};
+      const updated: ClientAccount = {...existing, ...safePatch};
       const ts = new Date().toLocaleString();
       const actor = currentUser?.name || 'System Sync';
 
@@ -3044,6 +3220,19 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
   };
 
   const deleteClient = (id: string) => {
+    if (!canDeleteClient(currentUser)) {
+      notify('Access denied: Only Admins can delete client records.', 'warning');
+      setState((prev) => ({
+        ...prev,
+        auditLogs: appendAudit(
+          prev,
+          'Client Management',
+          'Deleted',
+          `Blocked unauthorized delete attempt on ${id} by ${currentUser?.name || 'Unknown'}`
+        ),
+      }));
+      return;
+    }
     const today = new Date().toISOString().slice(0, 10);
     setState((prev) => {
       const target = prev.clients.find((c) => c.id === id);
@@ -3084,6 +3273,101 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
       };
     });
     notify('Client removed — linked contact history archived and preserved', 'warning');
+  };
+
+  const reassignClient = (
+    clientId: string,
+    newOwnerName: string,
+    reason?: string
+  ): boolean => {
+    const existing = state.clients.find((c) => c.id === clientId);
+    if (!existing) return false;
+    if (!canReassignClient(existing, currentUser, state.managedUsers)) {
+      notify('Access denied: Only Admin, Sales Manager, or authorized Sales Team Lead can reassign clients.', 'warning');
+      return false;
+    }
+    const nextOwnerEmp = state.managedUsers.find(
+      (u) => u.name.trim().toLowerCase() === newOwnerName.trim().toLowerCase()
+    );
+    const previousOwner = existing.assignedSalesExecutive || existing.owner || 'Unassigned';
+    const nextOwner = nextOwnerEmp?.name || newOwnerName.trim();
+    if (!nextOwner) {
+      notify('Select a valid Sales Person to reassign this client.', 'warning');
+      return false;
+    }
+    const nextManager =
+      nextOwnerEmp?.reportingManager || existing.assignedSalesManager || 'Aditya Kapoor';
+    const nextTeamLead =
+      nextOwnerEmp?.teamLead || existing.assignedSalesTeamLead || 'Riya Malhotra';
+    const actor = currentUser?.name || 'Sales Manager';
+    const stamp = `${new Date().toISOString().slice(0, 10)} ${nowTime()}`;
+
+    const entry: ClientOwnershipHistoryEntry = {
+      id: `coh-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      activity: 'Client Reassigned',
+      details:
+        reason?.trim() ||
+        `Reassigned from ${previousOwner} to ${nextOwner}. Previous owner access removed.`,
+      previousOwner,
+      newOwner: nextOwner,
+      assignedManager: nextManager,
+      assignedTeamLead: nextTeamLead,
+      actor,
+      timestamp: stamp,
+    };
+
+    setState((prev) => ({
+      ...prev,
+      clients: prev.clients.map((c) =>
+        c.id === clientId
+          ? {
+              ...c,
+              owner: nextOwner,
+              ownerId: nextOwnerEmp?.id,
+              assignedSalesExecutive: nextOwner,
+              assignedSalesManager: nextManager,
+              assignedSalesTeamLead: nextTeamLead,
+              ownershipHistory: [entry, ...(c.ownershipHistory || [])],
+              activityHistory: [
+                {
+                  id: `ah-${Date.now()}`,
+                  text: `Reassigned by ${actor}: ${previousOwner} → ${nextOwner}`,
+                  by: actor,
+                  at: stamp,
+                },
+                ...(c.activityHistory || []),
+              ],
+            }
+          : c
+      ),
+      contacts: prev.contacts.map((ct) =>
+        ct.isCompanyRecord && ct.clientId === clientId
+          ? {...ct, owner: nextManager}
+          : ct
+      ),
+      notifications: appendNotification(
+        prev,
+        `Client Reassigned: ${existing.companyName}`,
+        `${existing.clientCode || existing.companyName} reassigned from ${previousOwner} to ${nextOwner} by ${actor}.`,
+        'sales',
+        'cm-all-clients'
+      ),
+      auditLogs: appendAudit(
+        prev,
+        'Client Ownership',
+        'Updated',
+        `${existing.companyName} (${existing.clientCode || clientId}): ${previousOwner} → ${nextOwner} by ${actor}`
+      ),
+    }));
+    notify(`${existing.companyName} reassigned to ${nextOwner}. Previous owner access removed.`, 'success');
+    return true;
+  };
+
+  const logClientSecurityEvent = (action: string, detail: string) => {
+    setState((prev) => ({
+      ...prev,
+      auditLogs: appendAudit(prev, 'Client Access Control', action as AuditLogEntry['action'], detail),
+    }));
   };
 
   // Contacts CRUD
@@ -3586,12 +3870,30 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
   };
 
   const updateManagedUser = (id: string, patch: Partial<ManagedUser>) => {
-    setState((prev) => ({
-      ...prev,
-      managedUsers: prev.managedUsers.map((u) => (u.id === id ? {...u, ...patch} : u)),
-      auditLogs: appendAudit(prev, 'User Management', 'Updated', patch.name || id),
-    }));
-    notify('User details updated', 'success');
+    setState((prev) => {
+      const target = prev.managedUsers.find((u) => u.id === id);
+      const deptChanged = Boolean(target && patch.department && patch.department !== target.department);
+      const mgrChanged = Boolean(target && patch.reportingManager !== undefined && patch.reportingManager !== target.reportingManager);
+      const tlChanged = Boolean(target && patch.teamLead !== undefined && patch.teamLead !== target.teamLead);
+      const transferDetail =
+        target && (deptChanged || mgrChanged || tlChanged)
+          ? `Transfer/Hierarchy updated for ${target.name} (${target.department}${patch.department ? ` → ${patch.department}` : ''}${mgrChanged ? `, Mgr: ${patch.reportingManager}` : ''}${tlChanged ? `, TL: ${patch.teamLead}` : ''})`
+          : patch.name || target?.name || id;
+      return {
+        ...prev,
+        managedUsers: prev.managedUsers.map((u) => (u.id === id ? {...u, ...patch} : u)),
+        auditLogs: appendAudit(
+          prev,
+          deptChanged || mgrChanged || tlChanged ? 'Access Control Transfer' : 'User Management',
+          'Updated',
+          transferDetail,
+          target && deptChanged
+            ? {previousValue: target.department, newValue: patch.department}
+            : undefined
+        ),
+      };
+    });
+    notify('User details and permissions updated', 'success');
   };
 
   const toggleManagedUserStatus = (id: string) => {
@@ -5734,6 +6036,7 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
     targetSubmissions: number;
     targetDate: string;
     instructions: string;
+    clientName?: string;
   }): boolean => {
     const allowed = canAssignJobsAcrossTeams() || isTeamLeadActor();
     if (!allowed) {
@@ -5759,74 +6062,82 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
       return false;
     }
 
+    // Rule 6: Prevent duplicate assignment of the same job to the same recruiter
+    const alreadyAssignedIds = new Set(
+      state.jobAssignments
+        .filter((a) => a.jobId === job.id)
+        .map((a) => a.recruiterId)
+    );
+    const newRecs = selectedRecs.filter((r) => !alreadyAssignedIds.has(r.id));
+    const skippedRecs = selectedRecs.filter((r) => alreadyAssignedIds.has(r.id));
+
+    if (newRecs.length === 0) {
+      notify(
+        `Duplicate prevented: ${skippedRecs.map((r) => r.name).join(', ')} ${skippedRecs.length === 1 ? 'is' : 'are'} already assigned to ${job.code}.`,
+        'warning'
+      );
+      return false;
+    }
+
     const todayIso = new Date().toISOString().slice(0, 10);
-    const stamp = `2026-12-22 ${nowTime()}`;
+    const stamp = `${todayIso} ${nowTime()}`;
     const assigner = currentUser?.name || 'Recruitment Manager';
     const mappedPriority: 'High' | 'Medium' | 'Normal' =
       payload.priority === 'Low' ? 'Normal' : payload.priority;
+    const effectiveClient =
+      payload.clientName?.trim() ||
+      (job.sendClientToRecruiter === false ? 'Confidential Client' : job.client);
 
     setState((prev) => {
       const nextAssignments = [...prev.jobAssignments];
       const nextHistory: JobAssignmentHistoryEntry[] = [];
 
-      selectedRecs.forEach((rec) => {
-        const existingIdx = nextAssignments.findIndex(
-          (a) => a.jobId === job.id && a.recruiterId === rec.id
-        );
-        if (existingIdx >= 0) {
-          nextAssignments[existingIdx] = {
-            ...nextAssignments[existingIdx],
-            teamLeadId: tl.id,
-            teamLeadName: tl.name,
-            assignedBy: assigner,
-            priority: payload.priority,
-            targetSubmissions: Math.max(1, payload.targetSubmissions || 3),
-            targetDate: payload.targetDate || nextAssignments[existingIdx].targetDate,
-            instructions: payload.instructions || nextAssignments[existingIdx].instructions,
-          };
-        } else {
-          nextAssignments.unshift({
-            id: `ja-${Date.now()}-${rec.code}`,
-            jobId: job.id,
-            jobCode: job.code,
-            jobTitle: job.title,
-            clientName: job.sendClientToRecruiter === false ? 'Confidential Client' : job.client,
-            recruitmentManager: 'Recruitment Manager',
-            teamLeadId: tl.id,
-            teamLeadName: tl.name,
-            recruiterId: rec.id,
-            recruiterCode: rec.code,
-            recruiterName: rec.name,
-            assignedBy: assigner,
-            priority: payload.priority,
-            targetSubmissions: Math.max(1, payload.targetSubmissions || 3),
-            actualSubmissions: 0,
-            assignmentDate: todayIso,
-            targetDate: payload.targetDate || '2027-01-10',
-            instructions: payload.instructions || 'Begin sourcing qualified profiles.',
-            status: 'Assigned',
-            remarks: '',
-          });
-        }
+      newRecs.forEach((rec) => {
+        nextAssignments.unshift({
+          id: `ja-${Date.now()}-${rec.code}`,
+          jobId: job.id,
+          jobCode: job.code,
+          jobTitle: job.title,
+          clientName: effectiveClient,
+          recruitmentManager:
+            currentUser?.id === 'admin' || currentUser?.id === 'super-admin'
+              ? currentUser.name
+              : 'Recruitment Manager',
+          teamLeadId: tl.id,
+          teamLeadName: tl.name,
+          recruiterId: rec.id,
+          recruiterCode: rec.code,
+          recruiterName: rec.name,
+          assignedBy: assigner,
+          priority: payload.priority,
+          targetSubmissions: Math.max(1, payload.targetSubmissions || 3),
+          actualSubmissions: 0,
+          assignmentDate: todayIso,
+          targetDate: payload.targetDate || '2027-01-10',
+          instructions: payload.instructions || 'Begin sourcing qualified profiles.',
+          status: 'Assigned',
+          remarks: '',
+        });
+
         nextHistory.push({
           id: `jah-${Date.now()}-${rec.code}-${Math.random().toString(36).slice(2, 4)}`,
           jobId: job.id,
           jobCode: job.code,
           jobTitle: job.title,
           action: 'Assigned',
-          previousRecruiter: existingIdx >= 0 ? rec.name : 'Unassigned',
+          previousRecruiter: 'Unassigned',
           newRecruiter: `${rec.name} (${rec.code})`,
           teamLeadName: tl.name,
           assignedBy: assigner,
           timestamp: stamp,
-          reason: payload.instructions || 'Assigned via My Jobs workflow.',
+          reason: payload.instructions || 'Assigned via Assign Job workflow.',
         });
       });
 
       const mergedRecruiterNames = Array.from(
         new Set([
           ...(job.assignedRecruiters || []),
-          ...selectedRecs.map((r) => r.name),
+          ...newRecs.map((r) => r.name),
         ])
       );
 
@@ -5836,9 +6147,10 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
           r.id === job.id
             ? {
                 ...r,
+                client: payload.clientName?.trim() ? payload.clientName.trim() : r.client,
                 assignedTeamLead: tl.name,
-                assignedRecruiter: selectedRecs[0].name,
-                assignedRecruiterId: selectedRecs[0].id,
+                assignedRecruiter: newRecs[0].name,
+                assignedRecruiterId: newRecs[0].id,
                 assignedRecruiters: mergedRecruiterNames,
                 priority: mappedPriority,
                 expectedClosureDate: payload.targetDate || r.expectedClosureDate,
@@ -5850,7 +6162,7 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
         notifications: appendNotification(
           prev,
           `New Job Assigned: ${job.code}`,
-          `${job.title} assigned to ${selectedRecs.map((r) => r.name).join(', ')} (Team Lead: ${tl.name}).`,
+          `${job.title} assigned to ${newRecs.map((r) => r.name).join(', ')} (Team Lead: ${tl.name}).`,
           'system',
           'my-requirements'
         ),
@@ -5858,13 +6170,17 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
           prev,
           'My Jobs Assignment',
           'Created',
-          `Assigned ${job.code} to ${selectedRecs.map((r) => r.code).join(', ')}`
+          `Assigned ${job.code} to ${newRecs.map((r) => r.code).join(', ')}`
         ),
       };
     });
 
     notify(
-      `${job.code} assigned to ${selectedRecs.map((r) => r.name).join(', ')}. Notifications sent.`,
+      `${job.code} assigned to ${newRecs.map((r) => r.name).join(', ')}${
+        skippedRecs.length > 0
+          ? ` (skipped duplicate: ${skippedRecs.map((r) => r.name).join(', ')})`
+          : ''
+      }.`,
       'success'
     );
     return true;
@@ -5973,6 +6289,69 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
     return true;
   };
 
+  const removeJobAssignment = (assignmentId: string, reason?: string): boolean => {
+    const allowed = canAssignJobsAcrossTeams() || isTeamLeadActor();
+    if (!allowed) {
+      notify('Only Recruitment Manager, Team Lead, or Admin can remove a recruiter.', 'warning');
+      return false;
+    }
+    const existing = state.jobAssignments.find((a) => a.id === assignmentId);
+    if (!existing) return false;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const stamp = `${todayIso} ${nowTime()}`;
+    const actor = currentUser?.name || 'Recruitment Manager';
+
+    setState((prev) => {
+      const remaining = prev.jobAssignments.filter((a) => a.id !== assignmentId);
+      const remainingForJob = remaining.filter((a) => a.jobId === existing.jobId);
+      return {
+        ...prev,
+        jobAssignments: remaining,
+        requirements: prev.requirements.map((r) =>
+          r.id === existing.jobId
+            ? {
+                ...r,
+                assignedRecruiters: remainingForJob.map((a) => a.recruiterName),
+                assignedRecruiter: remainingForJob[0]?.recruiterName || 'Unassigned',
+                assignedRecruiterId: remainingForJob[0]?.recruiterId,
+              }
+            : r
+        ),
+        jobAssignmentHistory: [
+          {
+            id: `jah-${Date.now()}-rem`,
+            jobId: existing.jobId,
+            jobCode: existing.jobCode,
+            jobTitle: existing.jobTitle,
+            action: 'Removed',
+            previousRecruiter: `${existing.recruiterName} (${existing.recruiterCode})`,
+            newRecruiter: 'Removed',
+            teamLeadName: existing.teamLeadName,
+            assignedBy: actor,
+            timestamp: stamp,
+            reason: reason?.trim() || 'Removed from job assignment.',
+          },
+          ...prev.jobAssignmentHistory,
+        ],
+        notifications: appendNotification(
+          prev,
+          `Recruiter Removed: ${existing.jobCode}`,
+          `${existing.recruiterName} was removed from ${existing.jobTitle} by ${actor}.`,
+          'system',
+          'my-requirements'
+        ),
+        auditLogs: appendAudit(
+          prev,
+          'My Jobs Assignment',
+          'Deleted',
+          `Removed ${existing.recruiterName} (${existing.recruiterCode}) from ${existing.jobCode}`
+        ),
+      };
+    });
+    notify(`Removed ${existing.recruiterName} from ${existing.jobCode}`, 'info');
+    return true;
+  };
+
   const updateJobAssignmentProgress = (
     assignmentId: string,
     patch: {
@@ -6052,6 +6431,7 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
       value={{
         ...state,
         currentUser,
+        accessProfile,
         selectedCandidateId,
         activeSearchJobId,
         toasts,
@@ -6115,6 +6495,8 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
         addClient,
         updateClient,
         deleteClient,
+        reassignClient,
+        logClientSecurityEvent,
         addContact,
         updateContact,
         deleteContact,
@@ -6208,6 +6590,7 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
         assignJobToTeamLead,
         assignJobToRecruiters,
         reassignJobAssignment,
+        removeJobAssignment,
         updateJobAssignmentProgress,
       }}
     >

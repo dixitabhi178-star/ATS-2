@@ -18,6 +18,15 @@ import {
 import {useAts} from '../../context/AtsContext';
 import {JobRequirement, ManagedUser, TaskRecord, TeamAttendanceRecord, TeamMessageRecord} from '../../types/ats';
 import {EmptyState, Modal, PageHeader, StatusText, statusTone} from '../shared/UIPrimitives';
+import {
+  filterRecruitmentCandidates,
+  filterRecruitmentInterviews,
+  filterRecruitmentJobs,
+  filterRecruitmentOffers,
+  filterRecruitmentPlacements,
+  filterRecruitmentSubmissions,
+  filterRecruitmentTasks,
+} from '../../utils/recruitmentAccessControl';
 
 type TeamTabId =
   | 'overview'
@@ -61,17 +70,18 @@ export function MyTeamWorkspace({
   hideTabBar?: boolean;
 }) {
   const {
-    managedUsers,
-    requirements,
-    candidates,
-    submissions,
-    interviews,
-    offers,
-    placements,
-    tasks,
+    managedUsers: allManagedUsers,
+    requirements: allRequirements,
+    candidates: allCandidates,
+    submissions: allSubmissions,
+    interviews: allInterviews,
+    offers: allOffers,
+    placements: allPlacements,
+    tasks: allTasks,
     teamAttendance,
     teamMessages,
     currentUser,
+    accessProfile,
     addManagedUser,
     updateManagedUser,
     updateRequirement,
@@ -82,6 +92,47 @@ export function MyTeamWorkspace({
     addTeamMessage,
     updateAttendanceStatus,
   } = useAts();
+  const scope = accessProfile.recruitmentScope;
+  const managedUsers = useMemo(
+    () =>
+      allManagedUsers.filter(
+        (u) =>
+          u.department === 'Recruitment' &&
+          (scope.tier === 'admin' ||
+            scope.isGenericDemoManager ||
+            scope.authorizedUserNames.has(u.name.trim().toLowerCase()) ||
+            scope.authorizedUserIds.has(u.id))
+      ),
+    [allManagedUsers, scope]
+  );
+  const requirements = useMemo(
+    () => filterRecruitmentJobs(allRequirements, scope),
+    [allRequirements, scope]
+  );
+  const candidates = useMemo(
+    () => filterRecruitmentCandidates(allCandidates, scope, requirements),
+    [allCandidates, scope, requirements]
+  );
+  const submissions = useMemo(
+    () => filterRecruitmentSubmissions(allSubmissions, scope, requirements),
+    [allSubmissions, scope, requirements]
+  );
+  const interviews = useMemo(
+    () => filterRecruitmentInterviews(allInterviews, scope, submissions),
+    [allInterviews, scope, submissions]
+  );
+  const offers = useMemo(
+    () => filterRecruitmentOffers(allOffers, scope, submissions),
+    [allOffers, scope, submissions]
+  );
+  const placements = useMemo(
+    () => filterRecruitmentPlacements(allPlacements, scope, submissions),
+    [allPlacements, scope, submissions]
+  );
+  const tasks = useMemo(
+    () => filterRecruitmentTasks(allTasks, scope),
+    [allTasks, scope]
+  );
 
   const [tab, setTab] = useState<TeamTabId>(initialTab || 'overview');
 

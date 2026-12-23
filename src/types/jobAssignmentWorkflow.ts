@@ -17,6 +17,7 @@ export interface RecruiterRosterEntry {
   maxCapacity: number;
   status: 'Active' | 'Inactive';
   focusArea: string;
+  designation?: string;
 }
 
 export type JobAssignmentStatus =
@@ -55,7 +56,7 @@ export interface JobAssignmentHistoryEntry {
   jobId: string;
   jobCode: string;
   jobTitle: string;
-  action: 'Assigned' | 'Reassigned' | 'Status Updated' | 'Accepted' | 'Clarification Requested';
+  action: 'Assigned' | 'Reassigned' | 'Removed' | 'Status Updated' | 'Accepted' | 'Clarification Requested';
   previousRecruiter: string;
   newRecruiter: string;
   teamLeadName: string;

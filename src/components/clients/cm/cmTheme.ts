@@ -4,12 +4,14 @@ export type ClientMgmtTabId =
   | 'all-clients'
   | 'add-client'
   | 'contacts'
+  | 'follow-ups'
   | 'job-orders'
   | 'submissions'
   | 'interviews'
   | 'offers'
   | 'placements'
   | 'activities'
+  | 'history'
   | 'documents'
   | 'notes'
   | 'reports';
@@ -49,6 +51,7 @@ export const CLIENT_TYPES = [
 
 export const CLIENT_STATUSES = [
   'Active',
+  'Draft',
   'Inactive',
   'On Hold',
   'Blacklisted',
@@ -154,24 +157,28 @@ export const CURRENCIES = ['USD', 'INR', 'EUR', 'GBP', 'CAD', 'AUD'] as const;
 export const PAYMENT_TERMS_LIST = ['Net 15', 'Net 30', 'Net 45', 'Net 60', 'Net 90', 'Due on Receipt'] as const;
 
 export const SALES_MANAGERS = [
+  'Aditya Kapoor',
   'Sales Manager',
-  'Elena Vance',
-  'Sophia Martinez',
-  'Marcus Chen',
 ] as const;
 
 export const SALES_TEAM_LEADS = [
+  'Riya Malhotra',
   'Sales Team Lead',
-  'David Miller',
-  'Ananya Verma',
-  'Daniel Foster',
 ] as const;
 
 export const SALES_EXECUTIVES = [
-  'Sales Executive',
-  'Rohan Sharma',
-  'Alex Rivera',
-  'Maya Patel',
+  'Ishita Roy',
+  'Tanvi Sharma',
+  'Akash Verma',
+  'Mohit Agarwal',
+  'Shreya Patel',
+  'Karan Mehta',
+  'Pooja Desai',
+  'Arjun Nair',
+  'Meera Iyer',
+  'Siddharth Rao',
+  'Ananya Joshi',
+  'Vivek Kulkarni',
 ] as const;
 
 export const RECRUITMENT_MANAGERS = [
@@ -231,7 +238,7 @@ export function getClientPermissions(user: RoleAccount | null): ClientPermission
   if (id === 'sales-manager' || role.includes('sales manager')) {
     return {
       roleLabel: user?.role || 'Sales Manager',
-      canViewAll: true,
+      canViewAll: false,
       canCreateClient: true,
       canEditClient: true,
       canDeleteClient: false,
@@ -247,7 +254,7 @@ export function getClientPermissions(user: RoleAccount | null): ClientPermission
   if (id === 'sales-team-lead' || role.includes('sales team lead')) {
     return {
       roleLabel: user?.role || 'Sales Team Lead',
-      canViewAll: true,
+      canViewAll: false,
       canCreateClient: true,
       canEditClient: true,
       canDeleteClient: false,
@@ -256,14 +263,14 @@ export function getClientPermissions(user: RoleAccount | null): ClientPermission
       canCreateJobs: true,
       canSeeBillRate: true,
       canExport: true,
-      canBulkAction: true,
+      canBulkAction: false,
       isRecruiter: false,
     };
   }
   if (user?.department === 'Sales' || role.includes('sales')) {
     return {
       roleLabel: user?.role || 'Sales Executive',
-      canViewAll: true,
+      canViewAll: false,
       canCreateClient: true,
       canEditClient: true,
       canDeleteClient: false,
@@ -276,24 +283,9 @@ export function getClientPermissions(user: RoleAccount | null): ClientPermission
       isRecruiter: false,
     };
   }
-  if (id === 'rec-manager' || role.includes('recruitment manager') || id === 'team-lead') {
-    return {
-      roleLabel: user?.role || 'Recruitment Manager',
-      canViewAll: true,
-      canCreateClient: false,
-      canEditClient: false,
-      canDeleteClient: false,
-      canAssignSales: false,
-      canManageContacts: false,
-      canCreateJobs: true,
-      canSeeBillRate: true,
-      canExport: true,
-      canBulkAction: false,
-      isRecruiter: false,
-    };
-  }
+  // Recruitment Team: No access to Client Management by default
   return {
-    roleLabel: user?.role || 'Recruiter',
+    roleLabel: user?.role || 'Recruitment Team',
     canViewAll: false,
     canCreateClient: false,
     canEditClient: false,

@@ -2,18 +2,72 @@ import React, {useMemo, useState} from 'react';
 import {Download, LogOut, Shield, ShieldCheck} from 'lucide-react';
 import {useAts} from '../../context/AtsContext';
 import {EmptyState, exportCsv, PageHeader, StatusText} from '../shared/UIPrimitives';
+import {
+  filterRecruitmentCandidates,
+  filterRecruitmentFollowUps,
+  filterRecruitmentInterviews,
+  filterRecruitmentJobs,
+  filterRecruitmentOffers,
+  filterRecruitmentPlacements,
+  filterRecruitmentSubmissions,
+  filterRecruitmentTasks,
+} from '../../utils/recruitmentAccessControl';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 export function TeamLeadPerformancePage() {
-  const {managedUsers, requirements, candidates, submissions, interviews, offers, placements, followUps} =
-    useAts();
+  const {
+    managedUsers,
+    requirements: allRequirements,
+    candidates: allCandidates,
+    submissions: allSubmissions,
+    interviews: allInterviews,
+    offers: allOffers,
+    placements: allPlacements,
+    followUps: allFollowUps,
+    accessProfile,
+  } = useAts();
+
+  const requirements = useMemo(
+    () => filterRecruitmentJobs(allRequirements, accessProfile.recruitmentScope),
+    [allRequirements, accessProfile.recruitmentScope]
+  );
+  const candidates = useMemo(
+    () => filterRecruitmentCandidates(allCandidates, accessProfile.recruitmentScope, requirements),
+    [allCandidates, accessProfile.recruitmentScope, requirements]
+  );
+  const submissions = useMemo(
+    () => filterRecruitmentSubmissions(allSubmissions, accessProfile.recruitmentScope, requirements),
+    [allSubmissions, accessProfile.recruitmentScope, requirements]
+  );
+  const interviews = useMemo(
+    () => filterRecruitmentInterviews(allInterviews, accessProfile.recruitmentScope, submissions),
+    [allInterviews, accessProfile.recruitmentScope, submissions]
+  );
+  const offers = useMemo(
+    () => filterRecruitmentOffers(allOffers, accessProfile.recruitmentScope, submissions),
+    [allOffers, accessProfile.recruitmentScope, submissions]
+  );
+  const placements = useMemo(
+    () => filterRecruitmentPlacements(allPlacements, accessProfile.recruitmentScope, submissions),
+    [allPlacements, accessProfile.recruitmentScope, submissions]
+  );
+  const followUps = useMemo(
+    () => filterRecruitmentFollowUps(allFollowUps, accessProfile.recruitmentScope),
+    [allFollowUps, accessProfile.recruitmentScope]
+  );
 
   const rows = useMemo(() => {
+    const scope = accessProfile.recruitmentScope;
     const recruiters = managedUsers.filter(
       (u) =>
         (u.department === 'Recruitment' || (u.departmentName || '').toLowerCase().includes('recruit')) &&
-        `${u.designation || ''} ${u.role}`.toLowerCase().includes('recruiter')
+        `${u.designation || ''} ${u.role}`.toLowerCase().includes('recruiter') &&
+        (scope.tier === 'admin' ||
+          scope.isGenericDemoLead ||
+          scope.isGenericDemoManager ||
+          scope.authorizedUserNames.has(u.name.trim().toLowerCase()) ||
+          scope.authorizedUserIds.has(u.id))
     );
     return recruiters.map((r) => {
       const assigned = requirements.filter(
@@ -104,29 +158,71 @@ export function TeamLeadPerformancePage() {
 
 export function TeamLeadReportsPage() {
   const {
-    managedUsers,
-    requirements,
-    candidates,
-    submissions,
-    interviews,
-    offers,
-    placements,
-    tasks,
-    clients,
+    managedUsers: allManagedUsers,
+    requirements: allRequirements,
+    candidates: allCandidates,
+    submissions: allSubmissions,
+    interviews: allInterviews,
+    offers: allOffers,
+    placements: allPlacements,
+    tasks: allTasks,
+    accessProfile,
     recordReportExport,
   } = useAts();
 
+  const scope = accessProfile.recruitmentScope;
+  const managedUsers = useMemo(
+    () =>
+      allManagedUsers.filter(
+        (u) =>
+          (u.department === 'Recruitment' || (u.departmentName || '').toLowerCase().includes('recruit')) &&
+          (scope.tier === 'admin' ||
+            scope.isGenericDemoLead ||
+            scope.isGenericDemoManager ||
+            scope.authorizedUserNames.has(u.name.trim().toLowerCase()) ||
+            scope.authorizedUserIds.has(u.id))
+      ),
+    [allManagedUsers, scope]
+  );
+  const requirements = useMemo(
+    () => filterRecruitmentJobs(allRequirements, scope),
+    [allRequirements, scope]
+  );
+  const candidates = useMemo(
+    () => filterRecruitmentCandidates(allCandidates, scope, requirements),
+    [allCandidates, scope, requirements]
+  );
+  const submissions = useMemo(
+    () => filterRecruitmentSubmissions(allSubmissions, scope, requirements),
+    [allSubmissions, scope, requirements]
+  );
+  const interviews = useMemo(
+    () => filterRecruitmentInterviews(allInterviews, scope, submissions),
+    [allInterviews, scope, submissions]
+  );
+  const offers = useMemo(
+    () => filterRecruitmentOffers(allOffers, scope, submissions),
+    [allOffers, scope, submissions]
+  );
+  const placements = useMemo(
+    () => filterRecruitmentPlacements(allPlacements, scope, submissions),
+    [allPlacements, scope, submissions]
+  );
+  const tasks = useMemo(
+    () => filterRecruitmentTasks(allTasks, scope),
+    [allTasks, scope]
+  );
+
   const reports = [
     {name: 'Team Performance Report', count: managedUsers.length, onExport: () => { exportCsv(`tl-team-performance-${todayIso()}.csv`, managedUsers.map((u) => ({Name: u.name, Designation: u.designation || u.role, Status: u.status}))); recordReportExport('TL Team Performance Report', 'CSV'); }},
-    {name: 'Recruiter-Wise Performance Report', count: submissions.length, onExport: () => { exportCsv(`tl-recruiter-performance-${todayIso()}.csv`, submissions.map((s) => ({Recruiter: s.recruiter, Candidate: s.candidateName, Client: s.client, Status: s.status}))); recordReportExport('TL Recruiter Performance Report', 'CSV'); }},
-    {name: 'Job-Wise Recruitment Report', count: requirements.length, onExport: () => { exportCsv(`tl-job-report-${todayIso()}.csv`, requirements.map((r) => ({Code: r.code, Title: r.title, Client: r.client, Openings: r.openings, Status: r.status}))); recordReportExport('TL Job Recruitment Report', 'CSV'); }},
+    {name: 'Recruiter-Wise Performance Report', count: submissions.length, onExport: () => { exportCsv(`tl-recruiter-performance-${todayIso()}.csv`, submissions.map((s) => ({Recruiter: s.recruiter, Candidate: s.candidateName, Job: s.reqCode, Status: s.status}))); recordReportExport('TL Recruiter Performance Report', 'CSV'); }},
+    {name: 'Job-Wise Recruitment Report', count: requirements.length, onExport: () => { exportCsv(`tl-job-report-${todayIso()}.csv`, requirements.map((r) => ({Code: r.code, Title: r.title, Openings: r.openings, Status: r.status}))); recordReportExport('TL Job Recruitment Report', 'CSV'); }},
     {name: 'Candidate Pipeline Report', count: candidates.length, onExport: () => { exportCsv(`tl-pipeline-report-${todayIso()}.csv`, candidates.map((c) => ({Candidate: c.name, Title: c.title, Stage: c.stage, Owner: c.ownerRecruiter}))); recordReportExport('TL Candidate Pipeline Report', 'CSV'); }},
-    {name: 'Submission Report', count: submissions.length, onExport: () => { exportCsv(`tl-submissions-${todayIso()}.csv`, submissions.map((s) => ({Candidate: s.candidateName, Job: s.reqCode, Client: s.client, Recruiter: s.recruiter, Status: s.status}))); recordReportExport('TL Submission Report', 'CSV'); }},
-    {name: 'Interview Report', count: interviews.length, onExport: () => { exportCsv(`tl-interviews-${todayIso()}.csv`, interviews.map((i) => ({Candidate: i.candidateName, Client: i.client, Round: i.round, Date: i.date, Status: i.status, Outcome: i.outcome}))); recordReportExport('TL Interview Report', 'CSV'); }},
-    {name: 'Offer Report', count: offers.length, onExport: () => { exportCsv(`tl-offers-${todayIso()}.csv`, offers.map((o) => ({Candidate: o.candidateName, Client: o.client, Status: o.status, StartDate: o.startDate}))); recordReportExport('TL Offer Report', 'CSV'); }},
-    {name: 'Placement Report', count: placements.length, onExport: () => { exportCsv(`tl-placements-${todayIso()}.csv`, placements.map((p) => ({Candidate: p.candidateName, Client: p.client, Recruiter: p.recruiter, StartDate: p.startDate, Status: p.placementStatus || 'Active'}))); recordReportExport('TL Placement Report', 'CSV'); }},
+    {name: 'Submission Report', count: submissions.length, onExport: () => { exportCsv(`tl-submissions-${todayIso()}.csv`, submissions.map((s) => ({Candidate: s.candidateName, Job: s.reqCode, Recruiter: s.recruiter, Status: s.status}))); recordReportExport('TL Submission Report', 'CSV'); }},
+    {name: 'Interview Report', count: interviews.length, onExport: () => { exportCsv(`tl-interviews-${todayIso()}.csv`, interviews.map((i) => ({Candidate: i.candidateName, Round: i.round, Date: i.date, Status: i.status, Outcome: i.outcome}))); recordReportExport('TL Interview Report', 'CSV'); }},
+    {name: 'Offer Report', count: offers.length, onExport: () => { exportCsv(`tl-offers-${todayIso()}.csv`, offers.map((o) => ({Candidate: o.candidateName, Status: o.status, StartDate: o.startDate}))); recordReportExport('TL Offer Report', 'CSV'); }},
+    {name: 'Placement Report', count: placements.length, onExport: () => { exportCsv(`tl-placements-${todayIso()}.csv`, placements.map((p) => ({Candidate: p.candidateName, Recruiter: p.recruiter, StartDate: p.startDate, Status: p.placementStatus || 'Active'}))); recordReportExport('TL Placement Report', 'CSV'); }},
     {name: 'Pending Task Report', count: tasks.filter((t) => !t.done).length, onExport: () => { exportCsv(`tl-pending-tasks-${todayIso()}.csv`, tasks.filter((t) => !t.done).map((t) => ({Task: t.title, Owner: t.owner, DueDate: t.dueDate, Priority: t.priority}))); recordReportExport('TL Pending Task Report', 'CSV'); }},
-    {name: 'Client-Wise Recruitment Report', count: clients.length, onExport: () => { exportCsv(`tl-client-report-${todayIso()}.csv`, clients.map((c) => ({Company: c.companyName, Industry: c.industry, Status: c.status || 'Active', ActiveReqs: requirements.filter((r) => r.client === c.companyName).length}))); recordReportExport('TL Client Recruitment Report', 'CSV'); }},
   ];
 
   return (
@@ -134,7 +230,7 @@ export function TeamLeadReportsPage() {
       <PageHeader
         meta="Team Lead · Reporting"
         title="Reports"
-        subtitle="Export team, recruiter, job, pipeline, submission, interview, offer, placement, task, and client CSV reports."
+        subtitle="Export authorized team, recruiter, job, pipeline, submission, interview, offer, placement, and task CSV reports."
       />
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {reports.map((r) => (

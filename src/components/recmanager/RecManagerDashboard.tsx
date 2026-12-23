@@ -18,27 +18,75 @@ import {useAts} from '../../context/AtsContext';
 import {AnySectionId} from '../../types/ats';
 import {PageHeader, StatusText, statusTone} from '../shared/UIPrimitives';
 import {TeamDiceCreditOverviewCard} from '../recruitment/DiceCreditWidgets';
+import {
+  filterRecruitmentCandidates,
+  filterRecruitmentFollowUps,
+  filterRecruitmentInterviews,
+  filterRecruitmentJobs,
+  filterRecruitmentOffers,
+  filterRecruitmentPlacements,
+  filterRecruitmentSubmissions,
+  filterRecruitmentTasks,
+} from '../../utils/recruitmentAccessControl';
 
 export function RecManagerDashboard() {
   const {
     managedUsers,
+    accessProfile,
     requirements,
     candidates,
     submissions,
     interviews,
     offers,
     placements,
-    clients,
-    contacts,
     followUps,
     tasks,
     teamAttendance,
     setActiveSection,
   } = useAts();
 
+  const recScope = accessProfile.recruitmentScope;
+  const scopedJobs = useMemo(
+    () => filterRecruitmentJobs(requirements, recScope),
+    [requirements, recScope]
+  );
+  const scopedCandidates = useMemo(
+    () => filterRecruitmentCandidates(candidates, recScope, scopedJobs),
+    [candidates, recScope, scopedJobs]
+  );
+  const scopedSubmissions = useMemo(
+    () => filterRecruitmentSubmissions(submissions, recScope, scopedJobs),
+    [submissions, recScope, scopedJobs]
+  );
+  const scopedInterviews = useMemo(
+    () => filterRecruitmentInterviews(interviews, recScope, scopedSubmissions),
+    [interviews, recScope, scopedSubmissions]
+  );
+  const scopedOffers = useMemo(
+    () => filterRecruitmentOffers(offers, recScope, scopedSubmissions),
+    [offers, recScope, scopedSubmissions]
+  );
+  const scopedPlacements = useMemo(
+    () => filterRecruitmentPlacements(placements, recScope, scopedSubmissions),
+    [placements, recScope, scopedSubmissions]
+  );
+  const scopedFollowUps = useMemo(
+    () => filterRecruitmentFollowUps(followUps, recScope),
+    [followUps, recScope]
+  );
+  const scopedTasks = useMemo(
+    () => filterRecruitmentTasks(tasks, recScope),
+    [tasks, recScope]
+  );
+
   const stats = useMemo(() => {
     const recTeam = managedUsers.filter(
-      (u) => u.department === 'Recruitment' || (u.departmentName || '').toLowerCase().includes('recruit')
+      (u) =>
+        (u.department === 'Recruitment' || (u.departmentName || '').toLowerCase().includes('recruit')) &&
+        (recScope.tier === 'admin' ||
+          recScope.isGenericDemoManager ||
+          recScope.authorizedUserIds.has(u.id) ||
+          recScope.authorizedUserNames.has(u.name.trim().toLowerCase()))
     );
     const totalTeam = recTeam.length;
     const totalTeamLeads = recTeam.filter((u) =>
@@ -51,17 +99,16 @@ export function RecManagerDashboard() {
       `${u.designation || ''} ${u.role}`.toLowerCase().includes('recruiter')
     ).length;
     const activeTeam = recTeam.filter((u) => u.status === 'Active').length;
-    const totalAssignedJobs = requirements.filter(
+    const totalAssignedJobs = scopedJobs.filter(
       (r) => Boolean(r.assignedRecruiter || r.assignedTeamLead || r.assignedRecruiters?.length)
     ).length;
-    const totalActiveJobs = requirements.filter(
+    const totalActiveJobs = scopedJobs.filter(
       (r) => r.status === 'Open' || r.status === 'Pending Approval'
     ).length;
-    const totalActiveClients = clients.filter((c) => (c.status || 'Active') === 'Active').length;
-    const pendingFollowUps = followUps.filter(
+    const pendingFollowUps = scopedFollowUps.filter(
       (f) => f.status !== 'Completed' && f.status !== 'Cancelled'
     ).length;
-    const pendingTasks = tasks.filter((t) => !t.done).length;
+    const pendingTasks = scopedTasks.filter((t) => !t.done).length;
 
     return {
       totalTeam,
@@ -71,28 +118,25 @@ export function RecManagerDashboard() {
       activeTeam,
       totalAssignedJobs,
       totalActiveJobs,
-      totalCandidates: candidates.length,
-      totalSubmissions: submissions.length,
-      totalInterviews: interviews.length,
-      totalOffers: offers.length,
-      totalPlacements: placements.length,
-      totalActiveClients,
-      totalClientPocs: contacts.length,
+      totalCandidates: scopedCandidates.length,
+      totalSubmissions: scopedSubmissions.length,
+      totalInterviews: scopedInterviews.length,
+      totalOffers: scopedOffers.length,
+      totalPlacements: scopedPlacements.length,
       pendingFollowUps,
       pendingTasks,
     };
   }, [
     managedUsers,
-    requirements,
-    candidates,
-    submissions,
-    interviews,
-    offers,
-    placements,
-    clients,
-    contacts,
-    followUps,
-    tasks,
+    recScope,
+    scopedJobs,
+    scopedCandidates,
+    scopedSubmissions,
+    scopedInterviews,
+    scopedOffers,
+    scopedPlacements,
+    scopedFollowUps,
+    scopedTasks,
   ]);
 
   const kpis: {
@@ -114,14 +158,12 @@ export function RecManagerDashboard() {
     {label: 'Total Interviews', value: stats.totalInterviews, target: 'interview-management', accent: 'text-violet-700', icon: Video},
     {label: 'Total Offers', value: stats.totalOffers, target: 'offered-candidates', accent: 'text-amber-700', icon: FileCheck2},
     {label: 'Total Placements', value: stats.totalPlacements, target: 'my-placements', accent: 'text-emerald-700', icon: UserCheck},
-    {label: 'Total Active Clients', value: stats.totalActiveClients, target: 'clients', accent: 'text-emerald-700', icon: Building2},
-    {label: 'Total Client POCs', value: stats.totalClientPocs, target: 'clients', accent: 'text-indigo-700', icon: Users},
     {label: 'Pending Follow-ups', value: stats.pendingFollowUps, target: 'follow-ups', accent: 'text-rose-700', icon: Clock},
     {label: 'Pending Tasks', value: stats.pendingTasks, target: 'my-tasks', accent: 'text-amber-700', icon: CheckSquare},
   ];
 
-  const openTasks = tasks.filter((t) => !t.done).slice(0, 5);
-  const activeFollowUps = followUps
+  const openTasks = scopedTasks.filter((t) => !t.done).slice(0, 5);
+  const activeFollowUps = scopedFollowUps
     .filter((f) => f.status !== 'Completed' && f.status !== 'Cancelled')
     .slice(0, 5);
   const presentCount = teamAttendance.filter(
@@ -134,7 +176,7 @@ export function RecManagerDashboard() {
       <PageHeader
         meta="Recruitment Department · Command Center"
         title="Recruitment Manager Dashboard"
-        subtitle="Oversee team hierarchy, job assignments, candidates, clients & POCs, interviews, offers, placements, and department performance."
+        subtitle="Oversee your recruitment team hierarchy, job assignments, candidates, submissions, interviews, offers, placements, and department performance."
         action={
           <div className="flex items-center gap-2 flex-wrap">
             <button
@@ -146,10 +188,10 @@ export function RecManagerDashboard() {
             </button>
             <button
               type="button"
-              onClick={() => setActiveSection('clients')}
+              onClick={() => setActiveSection('my-requirements')}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
             >
-              <Plus className="w-3.5 h-3.5" /> Clients &amp; POCs
+              <Plus className="w-3.5 h-3.5" /> Assign Jobs
             </button>
           </div>
         }
@@ -290,7 +332,7 @@ export function RecManagerDashboard() {
             Manage Jobs
           </button>
         </div>
-        {requirements.length === 0 ? (
+        {scopedJobs.length === 0 ? (
           <p className="text-xs text-slate-500 py-6 text-center">No job requirements assigned yet.</p>
         ) : (
           <div className="overflow-x-auto">
@@ -306,7 +348,7 @@ export function RecManagerDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {requirements.slice(0, 6).map((r) => (
+                {scopedJobs.slice(0, 6).map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/60">
                     <td className="py-2.5 px-3">
                       <div className="font-semibold text-slate-900">{r.title}</div>

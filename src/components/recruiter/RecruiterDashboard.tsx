@@ -18,13 +18,23 @@ import {useAts} from '../../context/AtsContext';
 import {AnySectionId, JobRequirement} from '../../types/ats';
 import {Modal, PageHeader, StatusText, statusTone} from '../shared/UIPrimitives';
 import {RecruiterDiceCreditCard} from '../recruitment/DiceCreditWidgets';
-import {filterJobsForRole} from '../../utils/jobAssignment';
+import {
+  filterRecruitmentCandidates,
+  filterRecruitmentFollowUps,
+  filterRecruitmentInterviews,
+  filterRecruitmentJobs,
+  filterRecruitmentOffers,
+  filterRecruitmentPlacements,
+  filterRecruitmentSubmissions,
+  filterRecruitmentTasks,
+} from '../../utils/recruitmentAccessControl';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
 export function RecruiterDashboard() {
   const {
     currentUser,
+    accessProfile,
     requirements,
     candidates,
     submissions,
@@ -41,9 +51,38 @@ export function RecruiterDashboard() {
   const [clarifyJob, setClarifyJob] = useState<JobRequirement | null>(null);
   const [clarifyMsg, setClarifyMsg] = useState('');
 
+  const recScope = accessProfile.recruitmentScope;
   const assignedJobs = useMemo(
-    () => filterJobsForRole(requirements, currentUser),
-    [requirements, currentUser]
+    () => filterRecruitmentJobs(requirements, recScope),
+    [requirements, recScope]
+  );
+  const myCandidates = useMemo(
+    () => filterRecruitmentCandidates(candidates, recScope, assignedJobs),
+    [candidates, recScope, assignedJobs]
+  );
+  const mySubmissions = useMemo(
+    () => filterRecruitmentSubmissions(submissions, recScope, assignedJobs),
+    [submissions, recScope, assignedJobs]
+  );
+  const myInterviews = useMemo(
+    () => filterRecruitmentInterviews(interviews, recScope, mySubmissions),
+    [interviews, recScope, mySubmissions]
+  );
+  const myOffers = useMemo(
+    () => filterRecruitmentOffers(offers, recScope, mySubmissions),
+    [offers, recScope, mySubmissions]
+  );
+  const myPlacements = useMemo(
+    () => filterRecruitmentPlacements(placements, recScope, mySubmissions),
+    [placements, recScope, mySubmissions]
+  );
+  const myFollowUps = useMemo(
+    () => filterRecruitmentFollowUps(followUps, recScope),
+    [followUps, recScope]
+  );
+  const myTasks = useMemo(
+    () => filterRecruitmentTasks(tasks, recScope),
+    [tasks, recScope]
   );
 
   const stats = useMemo(() => {
@@ -52,38 +91,38 @@ export function RecruiterDashboard() {
     const activeJobs = assignedJobs.filter(
       (r) => r.status === 'Open' || r.status === 'Pending Approval'
     ).length;
-    const sourced = candidates.length;
-    const shortlisted = candidates.filter(
+    const sourced = myCandidates.length;
+    const shortlisted = myCandidates.filter(
       (c) => c.shortlisted || c.stage === 'Shortlisted'
     ).length;
-    const contacted = candidates.filter(
+    const contacted = myCandidates.filter(
       (c) => (c.communications || []).length > 0 || c.stage !== 'Sourced'
     ).length;
-    const submitted = submissions.length;
-    const interviewsScheduled = interviews.filter(
+    const submitted = mySubmissions.length;
+    const interviewsScheduled = myInterviews.filter(
       (i) => i.status === 'Scheduled' || i.status === 'Rescheduled'
     ).length;
-    const interviewsCompleted = interviews.filter(
+    const interviewsCompleted = myInterviews.filter(
       (i) => i.status === 'Completed'
     ).length;
     const selected =
-      candidates.filter((c) => c.stage === 'Offer' || c.stage === 'Placed').length +
-      offers.length;
-    const offersReleased = offers.length;
-    const offersAccepted = offers.filter(
+      myCandidates.filter((c) => c.stage === 'Offer' || c.stage === 'Placed').length +
+      myOffers.length;
+    const offersReleased = myOffers.length;
+    const offersAccepted = myOffers.filter(
       (o) => o.status === 'Accepted' || o.candidateResponse === 'Accepted'
     ).length;
-    const joined = placements.filter(
+    const joined = myPlacements.filter(
       (p) => p.onboardingStatus === 'Completed' || p.onboardingStatus === 'Started'
     ).length;
-    const pendingFollowUps = followUps.filter(
+    const pendingFollowUps = myFollowUps.filter(
       (f) => f.status !== 'Completed' && f.status !== 'Cancelled'
     ).length;
-    const pendingTasks = tasks.filter((t) => !t.done).length;
-    const overdueTasks = tasks.filter((t) => !t.done && t.dueDate < today).length;
+    const pendingTasks = myTasks.filter((t) => !t.done).length;
+    const overdueTasks = myTasks.filter((t) => !t.done && t.dueDate < today).length;
 
-    const subToInt = submitted > 0 ? Math.round((interviews.length / submitted) * 100) : 0;
-    const intToSel = interviews.length > 0 ? Math.round((selected / interviews.length) * 100) : 0;
+    const subToInt = submitted > 0 ? Math.round((myInterviews.length / submitted) * 100) : 0;
+    const intToSel = myInterviews.length > 0 ? Math.round((selected / myInterviews.length) * 100) : 0;
     const offerAccRate =
       offersReleased > 0 ? Math.round((offersAccepted / offersReleased) * 100) : 0;
 
@@ -100,7 +139,7 @@ export function RecruiterDashboard() {
       offersReleased,
       offersAccepted,
       joined,
-      placements: placements.length,
+      placements: myPlacements.length,
       pendingFollowUps,
       pendingTasks,
       overdueTasks,
@@ -108,7 +147,7 @@ export function RecruiterDashboard() {
       intToSel,
       offerAccRate,
     };
-  }, [assignedJobs, candidates, submissions, interviews, offers, placements, followUps, tasks]);
+  }, [assignedJobs, myCandidates, mySubmissions, myInterviews, myOffers, myPlacements, myFollowUps, myTasks]);
 
   const kpis: {
     label: string;
@@ -152,10 +191,10 @@ export function RecruiterDashboard() {
     setClarifyMsg('');
   };
 
-  const upcomingInterviews = interviews
+  const upcomingInterviews = myInterviews
     .filter((i) => i.status === 'Scheduled' || i.status === 'Rescheduled')
     .slice(0, 5);
-  const dueFollowUps = followUps
+  const dueFollowUps = myFollowUps
     .filter((f) => f.status !== 'Completed' && f.status !== 'Cancelled')
     .slice(0, 5);
 

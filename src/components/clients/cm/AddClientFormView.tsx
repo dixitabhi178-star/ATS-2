@@ -1,7 +1,11 @@
-import React, {useRef, useState} from 'react';
-import {ArrowLeft, Building2, Upload, X} from 'lucide-react';
-import {ClientAccount, CrmAttachment} from '../../../types/ats';
+import React, {useMemo, useRef, useState} from 'react';
+import {ArrowLeft, Building2, Lock, Upload, X} from 'lucide-react';
+import {ClientAccount, ClientContact, CrmAttachment} from '../../../types/ats';
 import {useAts} from '../../../context/AtsContext';
+import {
+  resolveAutoOwnership,
+  resolveClientRoleTier,
+} from '../../../utils/clientAccessControl';
 import {
   AGREEMENT_STATUSES,
   CLIENT_PRIORITIES,
@@ -10,8 +14,11 @@ import {
   CLIENT_TYPES,
   CM_TOKENS,
   COMPANY_SIZES,
+  CONTACT_ROLES,
   CURRENCIES,
+  formatDateTimeNow,
   generateNextClientCode,
+  generateNextContactCode,
   HIRING_TYPES,
   INDUSTRIES,
   PAYMENT_TERMS_LIST,
@@ -33,8 +40,62 @@ export function AddClientFormView({
   onCancel,
   onSaved,
 }: AddClientFormViewProps) {
-  const {clients, addClient, updateClient, currentUser, notify} = useAts();
+  const {
+    clients,
+    contacts,
+    managedUsers,
+    addClient,
+    updateClient,
+    addContact,
+    currentUser,
+    notify,
+  } = useAts();
   const logoInputRef = useRef<HTMLInputElement>(null);
+
+  const roleTier = useMemo(() => resolveClientRoleTier(currentUser), [currentUser]);
+  const isOwnerLocked = roleTier === 'sales-exec' || roleTier === 'sales-team-lead';
+  const canOverrideHierarchy = roleTier === 'admin' || roleTier === 'sales-manager';
+
+  const autoOwn = useMemo(
+    () => resolveAutoOwnership(currentUser, managedUsers),
+    [currentUser, managedUsers]
+  );
+
+  const salesManagerOptions = useMemo(() => {
+    const dynamic = managedUsers
+      .filter(
+        (u) =>
+          u.status === 'Active' &&
+          u.department === 'Sales' &&
+          (u.designation || u.role).toLowerCase().includes('manager')
+      )
+      .map((u) => u.name);
+    return Array.from(new Set([...dynamic, ...SALES_MANAGERS]));
+  }, [managedUsers]);
+
+  const salesTeamLeadOptions = useMemo(() => {
+    const dynamic = managedUsers
+      .filter(
+        (u) =>
+          u.status === 'Active' &&
+          u.department === 'Sales' &&
+          (u.designation || u.role).toLowerCase().includes('lead')
+      )
+      .map((u) => u.name);
+    return Array.from(new Set([...dynamic, ...SALES_TEAM_LEADS]));
+  }, [managedUsers]);
+
+  const salesExecOptions = useMemo(() => {
+    const dynamic = managedUsers
+      .filter((u) => u.status === 'Active' && u.department === 'Sales')
+      .map((u) => u.name);
+    return Array.from(new Set([...dynamic, ...SALES_EXECUTIVES]));
+  }, [managedUsers]);
+
+  const initialCreatedTimestamp = useMemo(
+    () => editingClient?.createdAt || formatDateTimeNow(),
+    [editingClient?.createdAt]
+  );
 
   const [form, setForm] = useState({
     // A. Company / Client Information
@@ -59,12 +120,18 @@ export function AddClientFormView({
     companyLogoUrl: editingClient?.companyLogoUrl || '',
     status: (editingClient?.status || 'Active') as NonNullable<ClientAccount['status']>,
 
-    // B. Account Management Information
-    owner: editingClient?.owner || currentUser?.name || SALES_EXECUTIVES[0],
-    assignedSalesManager: editingClient?.assignedSalesManager || SALES_MANAGERS[0],
-    assignedSalesTeamLead: editingClient?.assignedSalesTeamLead || SALES_TEAM_LEADS[0],
+    // Primary Contact / POC (inline capture on creation)
+    pocName: editingClient?.primaryContact && editingClient.primaryContact !== 'Unassigned' ? editingClient.primaryContact : '',
+    pocRole: 'Primary POC',
+    pocEmail: '',
+    pocPhone: '',
+
+    // B. Account Management Information (auto-assigned and locked for Sales Persons)
+    owner: editingClient?.owner || autoOwn.ownerName,
+    assignedSalesManager: editingClient?.assignedSalesManager || autoOwn.salesManager,
+    assignedSalesTeamLead: editingClient?.assignedSalesTeamLead || autoOwn.salesTeamLead,
     assignedSalesExecutive:
-      editingClient?.assignedSalesExecutive || editingClient?.owner || SALES_EXECUTIVES[0],
+      editingClient?.assignedSalesExecutive || editingClient?.owner || autoOwn.ownerName,
     secondaryAccountManager: editingClient?.secondaryAccountManager || '',
     clientSource: (editingClient?.clientSource || 'LinkedIn') as NonNullable<ClientAccount['clientSource']>,
     accountPriority: (editingClient?.accountPriority || 'High') as NonNullable<ClientAccount['accountPriority']>,
@@ -90,14 +157,13 @@ export function AddClientFormView({
     submissionRequirements: editingClient?.submissionRequirements || '',
     specialInstructions: editingClient?.specialInstructions || '',
 
-    // D. Additional Information
+    // D. Additional Information / Notes
     gstNumber: editingClient?.gstNumber || '',
     panNumber: editingClient?.panNumber || '',
     registrationNumber: editingClient?.registrationNumber || '',
     ndaDocument: editingClient?.ndaDocument || '',
     msaDocument: editingClient?.msaDocument || editingClient?.msaFile || '',
     serviceAgreement: editingClient?.serviceAgreement || '',
-    otherAttachmentName: '',
     internalNotes: editingClient?.internalNotes || editingClient?.notes || '',
     tagsInput: (editingClient?.tags || []).join(', '),
   });
@@ -153,7 +219,7 @@ export function AddClientFormView({
     e.target.value = '';
   };
 
-  const handleSubmit = (nextAction: 'profile' | 'add-contact' | 'add-job') => {
+  const handleSave = (targetStatus: 'Draft' | 'Active') => {
     if (!form.companyName.trim()) {
       setError('Company / Client Name is required.');
       return;
@@ -163,14 +229,47 @@ export function AddClientFormView({
       return;
     }
     setError('');
-    const now = todayIso();
+    const nowIso = todayIso();
+    const nowStamp = formatDateTimeNow();
     const tags = form.tagsInput
       .split(',')
       .map((t) => t.trim())
       .filter(Boolean);
 
+    const lockedOwner = editingClient
+      ? canOverrideHierarchy
+        ? form.assignedSalesExecutive || form.owner
+        : editingClient.assignedSalesExecutive || editingClient.owner
+      : isOwnerLocked
+      ? autoOwn.ownerName
+      : form.assignedSalesExecutive || autoOwn.ownerName;
+
+    const lockedManager = editingClient
+      ? canOverrideHierarchy
+        ? form.assignedSalesManager
+        : editingClient.assignedSalesManager || autoOwn.salesManager
+      : isOwnerLocked
+      ? autoOwn.salesManager
+      : form.assignedSalesManager || autoOwn.salesManager;
+
+    const lockedTeamLead = editingClient
+      ? canOverrideHierarchy
+        ? form.assignedSalesTeamLead
+        : editingClient.assignedSalesTeamLead || autoOwn.salesTeamLead
+      : isOwnerLocked
+      ? autoOwn.salesTeamLead
+      : form.assignedSalesTeamLead || autoOwn.salesTeamLead;
+
+    const clientId = editingClient?.id || `cli-${Date.now()}`;
+    const resolvedStatus: NonNullable<ClientAccount['status']> =
+      targetStatus === 'Draft'
+        ? 'Draft'
+        : editingClient?.status && editingClient.status !== 'Draft'
+        ? form.status
+        : 'Active';
+
     const payload: ClientAccount = {
-      id: editingClient?.id || `cli-${Date.now()}`,
+      id: clientId,
       clientCode: form.clientCode,
       companyName: form.companyName.trim(),
       industry: form.industry,
@@ -199,14 +298,14 @@ export function AddClientFormView({
           : form.clientType === 'MSP'
           ? 'Strategic MSP'
           : 'Mid-Market',
-      status: form.status,
+      status: resolvedStatus,
       accountPriority: form.accountPriority,
       relationshipType: form.relationshipType,
       clientSource: form.clientSource,
       dateOfAcquisition: form.dateOfAcquisition,
       contractStartDate: form.contractStartDate,
       contractEndDate: form.contractEndDate,
-      primaryContact: editingClient?.primaryContact || 'Unassigned',
+      primaryContact: form.pocName.trim() || editingClient?.primaryContact || 'Unassigned',
       email: form.email.trim(),
       msaStatus: form.msaStatus,
       msaFile: form.msaDocument || editingClient?.msaFile || 'Pending',
@@ -218,11 +317,12 @@ export function AddClientFormView({
       activeReqs: editingClient?.activeReqs || 0,
       totalRevenueYtd: editingClient?.totalRevenueYtd || 0,
       outstandingAmount: editingClient?.outstandingAmount || 0,
-      owner: form.assignedSalesExecutive || form.owner,
+      owner: lockedOwner,
+      ownerId: editingClient?.ownerId || autoOwn.ownerId,
       secondaryAccountManager: form.secondaryAccountManager,
-      assignedSalesManager: form.assignedSalesManager,
-      assignedSalesTeamLead: form.assignedSalesTeamLead,
-      assignedSalesExecutive: form.assignedSalesExecutive,
+      assignedSalesManager: lockedManager,
+      assignedSalesTeamLead: lockedTeamLead,
+      assignedSalesExecutive: lockedOwner,
       hiringType: form.hiringType,
       hiringLocations: form.hiringLocations.trim(),
       requiredJobCategories: form.requiredJobCategories.trim(),
@@ -237,19 +337,23 @@ export function AddClientFormView({
       internalNotes: form.internalNotes.trim(),
       notes: form.internalNotes.trim(),
       tags,
-      createdBy: editingClient?.createdBy || currentUser?.name || 'Admin',
-      createdAt: editingClient?.createdAt || now,
+      createdBy: editingClient?.createdBy || autoOwn.ownerName,
+      createdById: editingClient?.createdById || autoOwn.ownerId,
+      createdAt: editingClient?.createdAt || nowStamp,
       documents: attachments,
       clientActivities: editingClient?.clientActivities || [],
       clientNotes: editingClient?.clientNotes || [],
+      ownershipHistory: editingClient?.ownershipHistory,
       activityHistory: [
         {
           id: `ah-${Date.now()}`,
           text: editingClient
-            ? `Client account updated (${form.status})`
-            : `Client ${form.clientCode} registered and company profile synced`,
-          by: currentUser?.name || 'Admin',
-          at: now,
+            ? `Client account updated (${resolvedStatus})`
+            : targetStatus === 'Draft'
+            ? `Client ${form.clientCode} saved as Draft`
+            : `Client ${form.clientCode} submitted and assigned to ${lockedOwner}`,
+          by: currentUser?.name || autoOwn.ownerName,
+          at: nowIso,
         },
         ...(editingClient?.activityHistory || []),
       ],
@@ -257,12 +361,39 @@ export function AddClientFormView({
 
     if (editingClient) {
       updateClient(editingClient.id, payload);
-      notify(`${payload.companyName} updated`, 'success');
+      notify(
+        `${payload.companyName} ${targetStatus === 'Draft' ? 'saved as draft' : 'updated'}`,
+        'success'
+      );
     } else {
       addClient(payload);
+      if (form.pocName.trim()) {
+        const contactPayload: ClientContact = {
+          id: `cnt-${Date.now()}`,
+          contactCode: generateNextContactCode(contacts),
+          clientId,
+          clientCode: payload.clientCode,
+          name: form.pocName.trim(),
+          company: payload.companyName,
+          title: form.pocRole || 'Primary POC',
+          email: form.pocEmail.trim() || payload.email,
+          phone: form.pocPhone.trim() || payload.companyPhone || '',
+          roleType: 'Hiring Manager',
+          contactRole: form.pocRole as ClientContact['contactRole'],
+          primaryContact: true,
+          status: 'Active',
+          createdAt: nowIso,
+          lastContacted: nowIso,
+          owner: lockedOwner,
+        };
+        addContact(contactPayload);
+      }
+      if (targetStatus === 'Draft') {
+        notify(`${payload.companyName} saved as Draft`, 'info');
+      }
     }
 
-    onSaved(payload, nextAction);
+    onSaved(payload, 'profile');
   };
 
   return (
@@ -274,7 +405,7 @@ export function AddClientFormView({
             type="button"
             onClick={onCancel}
             className={CM_TOKENS.btnSecondary}
-            aria-label="Back to All Clients"
+            aria-label="Back to Clients"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Back
           </button>
@@ -291,14 +422,11 @@ export function AddClientFormView({
           <button type="button" onClick={onCancel} className={CM_TOKENS.btnSecondary}>
             Cancel
           </button>
-          <button type="button" onClick={() => handleSubmit('add-contact')} className={CM_TOKENS.btnSecondary}>
-            Save &amp; Add Contact
+          <button type="button" onClick={() => handleSave('Draft')} className={CM_TOKENS.btnSecondary}>
+            Save as Draft
           </button>
-          <button type="button" onClick={() => handleSubmit('add-job')} className={CM_TOKENS.btnGold}>
-            Save &amp; Add Job
-          </button>
-          <button type="button" onClick={() => handleSubmit('profile')} className={CM_TOKENS.btnPrimary}>
-            Save Client
+          <button type="button" onClick={() => handleSave('Active')} className={CM_TOKENS.btnPrimary}>
+            Save &amp; Submit
           </button>
         </div>
       </div>
@@ -313,7 +441,7 @@ export function AddClientFormView({
       <section className={`${CM_TOKENS.card} p-6 space-y-5`}>
         <div className="flex items-center justify-between border-b border-[#E6E0D4] pb-3">
           <h2 className="text-sm font-bold text-[#161922]">
-            A. Company / Client Information
+            A. Company / Client Information &amp; Primary Contact
           </h2>
           <span className="text-xs font-mono text-[#9A762B] font-semibold">
             {form.clientCode}
@@ -402,33 +530,6 @@ export function AddClientFormView({
             </select>
           </div>
           <div>
-            <label className={CM_TOKENS.label}>Company Category</label>
-            <input
-              value={form.companyCategory}
-              onChange={(e) => setForm((p) => ({...p, companyCategory: e.target.value}))}
-              placeholder="Enterprise SaaS, FinTech..."
-              className={CM_TOKENS.input}
-            />
-          </div>
-          <div>
-            <label className={CM_TOKENS.label}>Company Website</label>
-            <input
-              value={form.website}
-              onChange={(e) => setForm((p) => ({...p, website: e.target.value}))}
-              placeholder="https://company.com"
-              className={CM_TOKENS.input}
-            />
-          </div>
-          <div>
-            <label className={CM_TOKENS.label}>Company LinkedIn URL</label>
-            <input
-              value={form.companyLinkedIn}
-              onChange={(e) => setForm((p) => ({...p, companyLinkedIn: e.target.value}))}
-              placeholder="https://linkedin.com/company/..."
-              className={CM_TOKENS.input}
-            />
-          </div>
-          <div>
             <label className={CM_TOKENS.label}>Official Email</label>
             <input
               type="email"
@@ -444,6 +545,106 @@ export function AddClientFormView({
               value={form.companyPhone}
               onChange={(e) => setForm((p) => ({...p, companyPhone: e.target.value}))}
               placeholder="+1 (555) 123-4567"
+              className={CM_TOKENS.input}
+            />
+          </div>
+          <div>
+            <label className={CM_TOKENS.label}>Website</label>
+            <input
+              value={form.website}
+              onChange={(e) => setForm((p) => ({...p, website: e.target.value}))}
+              placeholder="https://company.com"
+              className={CM_TOKENS.input}
+            />
+          </div>
+          <div>
+            <label className={CM_TOKENS.label}>Company LinkedIn</label>
+            <input
+              value={form.companyLinkedIn}
+              onChange={(e) => setForm((p) => ({...p, companyLinkedIn: e.target.value}))}
+              placeholder="https://linkedin.com/company/..."
+              className={CM_TOKENS.input}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className={CM_TOKENS.label}>Client Address</label>
+            <input
+              value={form.address}
+              onChange={(e) => setForm((p) => ({...p, address: e.target.value}))}
+              placeholder="Street, Suite, Landmark..."
+              className={CM_TOKENS.input}
+            />
+          </div>
+          <div>
+            <label className={CM_TOKENS.label}>Client Status</label>
+            <select
+              value={form.status}
+              onChange={(e) =>
+                setForm((p) => ({...p, status: e.target.value as NonNullable<ClientAccount['status']>}))
+              }
+              className={CM_TOKENS.select}
+            >
+              {CLIENT_STATUSES.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* Primary Contact / POC inline subsection */}
+          <div className="sm:col-span-2 lg:col-span-4 pt-3 border-t border-[#EFEAE0]">
+            <div className="text-xs font-bold text-[#161922] mb-3">
+              Primary Contact / POC
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div>
+                <label className={CM_TOKENS.label}>Contact Name</label>
+                <input
+                  value={form.pocName}
+                  onChange={(e) => setForm((p) => ({...p, pocName: e.target.value}))}
+                  placeholder="Jane Doe"
+                  className={CM_TOKENS.input}
+                />
+              </div>
+              <div>
+                <label className={CM_TOKENS.label}>Contact Role</label>
+                <select
+                  value={form.pocRole}
+                  onChange={(e) => setForm((p) => ({...p, pocRole: e.target.value}))}
+                  className={CM_TOKENS.select}
+                >
+                  {CONTACT_ROLES.map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={CM_TOKENS.label}>POC Email</label>
+                <input
+                  type="email"
+                  value={form.pocEmail}
+                  onChange={(e) => setForm((p) => ({...p, pocEmail: e.target.value}))}
+                  placeholder="jane.doe@company.com"
+                  className={CM_TOKENS.input}
+                />
+              </div>
+              <div>
+                <label className={CM_TOKENS.label}>POC Phone</label>
+                <input
+                  value={form.pocPhone}
+                  onChange={(e) => setForm((p) => ({...p, pocPhone: e.target.value}))}
+                  placeholder="+1 (555) 987-6543"
+                  className={CM_TOKENS.input}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className={CM_TOKENS.label}>Company Category</label>
+            <input
+              value={form.companyCategory}
+              onChange={(e) => setForm((p) => ({...p, companyCategory: e.target.value}))}
+              placeholder="Enterprise SaaS, FinTech..."
               className={CM_TOKENS.input}
             />
           </div>
@@ -508,98 +709,112 @@ export function AddClientFormView({
               className={`${CM_TOKENS.input} font-mono`}
             />
           </div>
-          <div>
-            <label className={CM_TOKENS.label}>Client Status</label>
-            <select
-              value={form.status}
-              onChange={(e) =>
-                setForm((p) => ({...p, status: e.target.value as NonNullable<ClientAccount['status']>}))
-              }
-              className={CM_TOKENS.select}
-            >
-              {CLIENT_STATUSES.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
-          </div>
-          <div className="sm:col-span-2">
-            <label className={CM_TOKENS.label}>Complete Company Address</label>
-            <input
-              value={form.address}
-              onChange={(e) => setForm((p) => ({...p, address: e.target.value}))}
-              placeholder="Street, Suite, Landmark..."
-              className={CM_TOKENS.input}
-            />
-          </div>
           <div className="sm:col-span-2 lg:col-span-4">
-            <label className={CM_TOKENS.label}>Company Description</label>
+            <label className={CM_TOKENS.label}>Notes</label>
             <textarea
               rows={3}
-              value={form.description}
-              onChange={(e) => setForm((p) => ({...p, description: e.target.value}))}
-              placeholder="Overview of the client organization, products, and hiring focus..."
+              value={form.internalNotes}
+              onChange={(e) => setForm((p) => ({...p, internalNotes: e.target.value}))}
+              placeholder="Additional information, relationship context, or reminders..."
               className={CM_TOKENS.input}
             />
           </div>
         </div>
       </section>
 
-      {/* B. Account Management Information */}
+      {/* B. Automatic Client Ownership & Account Management */}
       <section className={`${CM_TOKENS.card} p-6 space-y-5`}>
-        <h2 className="text-sm font-bold text-[#161922] border-b border-[#E6E0D4] pb-3">
-          B. Account Management Information
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E0D4] pb-3">
+          <h2 className="text-sm font-bold text-[#161922]">
+            B. Client Ownership &amp; Account Management
+          </h2>
+          {isOwnerLocked && (
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#9A762B]">
+              <Lock className="w-3.5 h-3.5" /> Auto-assigned &amp; locked to your account
+            </span>
+          )}
+        </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
-            <label className={CM_TOKENS.label}>Account Owner</label>
+            <label className={CM_TOKENS.label}>Client Owner (Auto)</label>
+            {canOverrideHierarchy ? (
+              <select
+                value={form.assignedSalesExecutive}
+                onChange={(e) =>
+                  setForm((p) => ({
+                    ...p,
+                    assignedSalesExecutive: e.target.value,
+                    owner: e.target.value,
+                  }))
+                }
+                className={CM_TOKENS.select}
+              >
+                {salesExecOptions.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            ) : (
+              <input
+                value={editingClient ? editingClient.owner : autoOwn.ownerName}
+                readOnly
+                className={`${CM_TOKENS.input} bg-[#F4F0E7] text-[#4A453B] cursor-not-allowed`}
+              />
+            )}
+          </div>
+          <div>
+            <label className={CM_TOKENS.label}>Created By (Auto)</label>
             <input
-              value={form.owner}
-              onChange={(e) => setForm((p) => ({...p, owner: e.target.value}))}
-              className={CM_TOKENS.input}
+              value={editingClient?.createdBy || autoOwn.ownerName}
+              readOnly
+              className={`${CM_TOKENS.input} bg-[#F4F0E7] text-[#4A453B] cursor-not-allowed`}
             />
           </div>
           <div>
             <label className={CM_TOKENS.label}>Sales Manager</label>
-            <select
-              value={form.assignedSalesManager}
-              onChange={(e) => setForm((p) => ({...p, assignedSalesManager: e.target.value}))}
-              className={CM_TOKENS.select}
-            >
-              {SALES_MANAGERS.map((m) => (
-                <option key={m} value={m}>{m}</option>
-              ))}
-            </select>
+            {canOverrideHierarchy ? (
+              <select
+                value={form.assignedSalesManager}
+                onChange={(e) => setForm((p) => ({...p, assignedSalesManager: e.target.value}))}
+                className={CM_TOKENS.select}
+              >
+                {salesManagerOptions.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            ) : (
+              <input
+                value={editingClient?.assignedSalesManager || autoOwn.salesManager}
+                readOnly
+                className={`${CM_TOKENS.input} bg-[#F4F0E7] text-[#4A453B] cursor-not-allowed`}
+              />
+            )}
           </div>
           <div>
             <label className={CM_TOKENS.label}>Sales Team Lead</label>
-            <select
-              value={form.assignedSalesTeamLead}
-              onChange={(e) => setForm((p) => ({...p, assignedSalesTeamLead: e.target.value}))}
-              className={CM_TOKENS.select}
-            >
-              {SALES_TEAM_LEADS.map((m) => (
-                <option key={m} value={m}>{m}</option>
-              ))}
-            </select>
+            {canOverrideHierarchy ? (
+              <select
+                value={form.assignedSalesTeamLead}
+                onChange={(e) => setForm((p) => ({...p, assignedSalesTeamLead: e.target.value}))}
+                className={CM_TOKENS.select}
+              >
+                {salesTeamLeadOptions.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            ) : (
+              <input
+                value={editingClient?.assignedSalesTeamLead || autoOwn.salesTeamLead}
+                readOnly
+                className={`${CM_TOKENS.input} bg-[#F4F0E7] text-[#4A453B] cursor-not-allowed`}
+              />
+            )}
           </div>
           <div>
-            <label className={CM_TOKENS.label}>Assigned Sales Executive</label>
-            <select
-              value={form.assignedSalesExecutive}
-              onChange={(e) => setForm((p) => ({...p, assignedSalesExecutive: e.target.value}))}
-              className={CM_TOKENS.select}
-            >
-              {SALES_EXECUTIVES.map((m) => (
-                <option key={m} value={m}>{m}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className={CM_TOKENS.label}>Secondary Account Manager</label>
+            <label className={CM_TOKENS.label}>Created Date &amp; Time (Auto)</label>
             <input
-              value={form.secondaryAccountManager}
-              onChange={(e) => setForm((p) => ({...p, secondaryAccountManager: e.target.value}))}
-              className={CM_TOKENS.input}
+              value={initialCreatedTimestamp}
+              readOnly
+              className={`${CM_TOKENS.input} font-mono bg-[#F4F0E7] text-[#4A453B] cursor-not-allowed`}
             />
           </div>
           <div>
@@ -631,7 +846,7 @@ export function AddClientFormView({
             </select>
           </div>
           <div>
-            <label className={CM_TOKENS.label}>Client Relationship Type</label>
+            <label className={CM_TOKENS.label}>Relationship Type</label>
             <select
               value={form.relationshipType}
               onChange={(e) =>
@@ -643,15 +858,6 @@ export function AddClientFormView({
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>
-          </div>
-          <div>
-            <label className={CM_TOKENS.label}>Date of Acquisition</label>
-            <input
-              type="date"
-              value={form.dateOfAcquisition}
-              onChange={(e) => setForm((p) => ({...p, dateOfAcquisition: e.target.value}))}
-              className={`${CM_TOKENS.input} font-mono`}
-            />
           </div>
           <div>
             <label className={CM_TOKENS.label}>Contract Start Date</label>
@@ -684,28 +890,27 @@ export function AddClientFormView({
             </select>
           </div>
           <div>
-            <label className={CM_TOKENS.label}>Billing Currency</label>
-            <select
-              value={form.billingCurrency}
-              onChange={(e) => setForm((p) => ({...p, billingCurrency: e.target.value}))}
-              className={CM_TOKENS.select}
-            >
-              {CURRENCIES.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className={CM_TOKENS.label}>Agreement Status</label>
-            <select
-              value={form.msaStatus}
-              onChange={(e) => setForm((p) => ({...p, msaStatus: e.target.value as ClientAccount['msaStatus']}))}
-              className={CM_TOKENS.select}
-            >
-              {AGREEMENT_STATUSES.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
+            <label className={CM_TOKENS.label}>Billing Currency / Agreement</label>
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={form.billingCurrency}
+                onChange={(e) => setForm((p) => ({...p, billingCurrency: e.target.value}))}
+                className={CM_TOKENS.select}
+              >
+                {CURRENCIES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+              <select
+                value={form.msaStatus}
+                onChange={(e) => setForm((p) => ({...p, msaStatus: e.target.value as ClientAccount['msaStatus']}))}
+                className={CM_TOKENS.select}
+              >
+                {AGREEMENT_STATUSES.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
       </section>
@@ -713,7 +918,7 @@ export function AddClientFormView({
       {/* C. Client Business Information */}
       <section className={`${CM_TOKENS.card} p-6 space-y-5`}>
         <h2 className="text-sm font-bold text-[#161922] border-b border-[#E6E0D4] pb-3">
-          C. Client Business Information
+          C. Hiring &amp; Business Preferences (Optional)
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
@@ -767,15 +972,6 @@ export function AddClientFormView({
             />
           </div>
           <div>
-            <label className={CM_TOKENS.label}>Expected Monthly Requirements</label>
-            <input
-              value={form.expectedMonthlyRequirements}
-              onChange={(e) => setForm((p) => ({...p, expectedMonthlyRequirements: e.target.value}))}
-              placeholder="5–10 roles/month"
-              className={CM_TOKENS.input}
-            />
-          </div>
-          <div>
             <label className={CM_TOKENS.label}>Average Salary Range</label>
             <input
               value={form.averageSalaryRange}
@@ -793,120 +989,30 @@ export function AddClientFormView({
               className={`${CM_TOKENS.input} font-mono`}
             />
           </div>
-          <div className="sm:col-span-3">
-            <label className={CM_TOKENS.label}>Client Hiring Process</label>
-            <input
-              value={form.clientHiringProcess}
-              onChange={(e) => setForm((p) => ({...p, clientHiringProcess: e.target.value}))}
-              placeholder="Initial screening, technical evaluation, hiring manager debrief..."
-              className={CM_TOKENS.input}
-            />
+          <div className="sm:col-span-2">
+            <label className={CM_TOKENS.label}>NDA / MSA Documents</label>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="file"
+                onChange={(e) => handleDocUpload('NDA', e)}
+                aria-label="Upload NDA"
+                className="block w-full text-[11px] text-[#4A453B] file:mr-2 file:py-1.5 file:px-2.5 file:rounded-lg file:border-0 file:bg-[#161922] file:text-[#F8F6F1] file:text-[11px] file:font-semibold"
+              />
+              <input
+                type="file"
+                onChange={(e) => handleDocUpload('MSA', e)}
+                aria-label="Upload MSA"
+                className="block w-full text-[11px] text-[#4A453B] file:mr-2 file:py-1.5 file:px-2.5 file:rounded-lg file:border-0 file:bg-[#161922] file:text-[#F8F6F1] file:text-[11px] file:font-semibold"
+              />
+            </div>
           </div>
           <div className="sm:col-span-2">
-            <label className={CM_TOKENS.label}>Interview Process</label>
-            <textarea
-              rows={2}
-              value={form.interviewProcess}
-              onChange={(e) => setForm((p) => ({...p, interviewProcess: e.target.value}))}
-              placeholder="Round 1 Technical, Round 2 Client Panel, Final Offer..."
-              className={CM_TOKENS.input}
-            />
-          </div>
-          <div className="sm:col-span-2">
-            <label className={CM_TOKENS.label}>Submission Requirements</label>
-            <textarea
-              rows={2}
-              value={form.submissionRequirements}
-              onChange={(e) => setForm((p) => ({...p, submissionRequirements: e.target.value}))}
-              placeholder="Formatted resume, RTR, visa copy, rate confirmation..."
-              className={CM_TOKENS.input}
-            />
-          </div>
-          <div className="sm:col-span-2 lg:col-span-4">
-            <label className={CM_TOKENS.label}>Special Instructions</label>
-            <textarea
-              rows={2}
-              value={form.specialInstructions}
-              onChange={(e) => setForm((p) => ({...p, specialInstructions: e.target.value}))}
-              placeholder="SLA expectations, exclusivity windows, or onboarding notes..."
-              className={CM_TOKENS.input}
-            />
-          </div>
-        </div>
-      </section>
-
-      {/* D. Additional Information */}
-      <section className={`${CM_TOKENS.card} p-6 space-y-5`}>
-        <h2 className="text-sm font-bold text-[#161922] border-b border-[#E6E0D4] pb-3">
-          D. Additional Information
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div>
-            <label className={CM_TOKENS.label}>GST Number</label>
-            <input
-              value={form.gstNumber}
-              onChange={(e) => setForm((p) => ({...p, gstNumber: e.target.value}))}
-              className={`${CM_TOKENS.input} font-mono`}
-            />
-          </div>
-          <div>
-            <label className={CM_TOKENS.label}>PAN Number</label>
-            <input
-              value={form.panNumber}
-              onChange={(e) => setForm((p) => ({...p, panNumber: e.target.value}))}
-              className={`${CM_TOKENS.input} font-mono`}
-            />
-          </div>
-          <div>
-            <label className={CM_TOKENS.label}>Company Registration Number</label>
-            <input
-              value={form.registrationNumber}
-              onChange={(e) => setForm((p) => ({...p, registrationNumber: e.target.value}))}
-              className={`${CM_TOKENS.input} font-mono`}
-            />
-          </div>
-          <div>
             <label className={CM_TOKENS.label}>Tags (comma-separated)</label>
             <input
               value={form.tagsInput}
               onChange={(e) => setForm((p) => ({...p, tagsInput: e.target.value}))}
               placeholder="Key Account, FinTech, Fast Hiring"
               className={CM_TOKENS.input}
-            />
-          </div>
-          <div>
-            <label className={CM_TOKENS.label}>NDA Document</label>
-            <input
-              type="file"
-              onChange={(e) => handleDocUpload('NDA', e)}
-              className="block w-full text-[11px] text-[#4A453B] file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#161922] file:text-[#F8F6F1] file:text-[11px] file:font-semibold hover:file:bg-[#232836]"
-            />
-            {form.ndaDocument && <p className="text-[11px] text-[#686051] mt-1 truncate">{form.ndaDocument}</p>}
-          </div>
-          <div>
-            <label className={CM_TOKENS.label}>MSA Document</label>
-            <input
-              type="file"
-              onChange={(e) => handleDocUpload('MSA', e)}
-              className="block w-full text-[11px] text-[#4A453B] file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#161922] file:text-[#F8F6F1] file:text-[11px] file:font-semibold hover:file:bg-[#232836]"
-            />
-            {form.msaDocument && <p className="text-[11px] text-[#686051] mt-1 truncate">{form.msaDocument}</p>}
-          </div>
-          <div>
-            <label className={CM_TOKENS.label}>Service Agreement</label>
-            <input
-              type="file"
-              onChange={(e) => handleDocUpload('Service Agreement', e)}
-              className="block w-full text-[11px] text-[#4A453B] file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#161922] file:text-[#F8F6F1] file:text-[11px] file:font-semibold hover:file:bg-[#232836]"
-            />
-            {form.serviceAgreement && <p className="text-[11px] text-[#686051] mt-1 truncate">{form.serviceAgreement}</p>}
-          </div>
-          <div>
-            <label className={CM_TOKENS.label}>Other Attachments</label>
-            <input
-              type="file"
-              onChange={(e) => handleDocUpload('Other Documents', e)}
-              className="block w-full text-[11px] text-[#4A453B] file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#161922] file:text-[#F8F6F1] file:text-[11px] file:font-semibold hover:file:bg-[#232836]"
             />
           </div>
           {attachments.length > 0 && (
@@ -931,16 +1037,6 @@ export function AddClientFormView({
               </div>
             </div>
           )}
-          <div className="sm:col-span-2 lg:col-span-4">
-            <label className={CM_TOKENS.label}>Internal Notes</label>
-            <textarea
-              rows={3}
-              value={form.internalNotes}
-              onChange={(e) => setForm((p) => ({...p, internalNotes: e.target.value}))}
-              placeholder="Confidential commercial notes, relationship history, or reminders..."
-              className={CM_TOKENS.input}
-            />
-          </div>
         </div>
       </section>
 
@@ -949,14 +1045,11 @@ export function AddClientFormView({
         <button type="button" onClick={onCancel} className={CM_TOKENS.btnSecondary}>
           Cancel
         </button>
-        <button type="button" onClick={() => handleSubmit('add-contact')} className={CM_TOKENS.btnSecondary}>
-          Save &amp; Add Contact
+        <button type="button" onClick={() => handleSave('Draft')} className={CM_TOKENS.btnSecondary}>
+          Save as Draft
         </button>
-        <button type="button" onClick={() => handleSubmit('add-job')} className={CM_TOKENS.btnGold}>
-          Save &amp; Add Job
-        </button>
-        <button type="button" onClick={() => handleSubmit('profile')} className={CM_TOKENS.btnPrimary}>
-          Save Client
+        <button type="button" onClick={() => handleSave('Active')} className={CM_TOKENS.btnPrimary}>
+          Save &amp; Submit
         </button>
       </div>
     </div>

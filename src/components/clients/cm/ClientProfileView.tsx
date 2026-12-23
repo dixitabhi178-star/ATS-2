@@ -21,6 +21,7 @@ import {
   SubmissionRecord,
 } from '../../../types/ats';
 import {useAts} from '../../../context/AtsContext';
+import {canReassignClient} from '../../../utils/clientAccessControl';
 import {Modal} from '../../shared/UIPrimitives';
 import {
   CLIENT_ACTIVITY_TYPES,
@@ -31,8 +32,6 @@ import {
   CM_TOKENS,
   generateNextCode,
   SALES_EXECUTIVES,
-  SALES_MANAGERS,
-  SALES_TEAM_LEADS,
   statusColorClass,
   todayIso,
 } from './cmTheme';
@@ -96,8 +95,10 @@ export function ClientProfileView({
     placements,
     candidates,
     auditLogs,
+    managedUsers,
     updateClient,
     deleteClient,
+    reassignClient,
     deleteContact,
     updateRequirement,
     addSubmission,
@@ -108,6 +109,18 @@ export function ClientProfileView({
     currentUser,
     notify,
   } = useAts();
+
+  const allowReassign = useMemo(
+    () => canReassignClient(client, currentUser, managedUsers),
+    [client, currentUser, managedUsers]
+  );
+
+  const salesOwnerOptions = useMemo(() => {
+    const dynamic = managedUsers
+      .filter((u) => u.status === 'Active' && u.department === 'Sales')
+      .map((u) => u.name);
+    return Array.from(new Set([...dynamic, ...SALES_EXECUTIVES]));
+  }, [managedUsers]);
 
   const [tab, setTab] = useState<ClientProfileTab>(initialTab);
   const [contactModalOpen, setContactModalOpen] = useState(false);
@@ -162,11 +175,12 @@ export function ClientProfileView({
   const [docNote, setDocNote] = useState('');
   const [versionDocId, setVersionDocId] = useState<string | null>(null);
 
-  // Admin sales assignment inline
+  // Reassign client owner modal state
   const [assignModalOpen, setAssignModalOpen] = useState(false);
-  const [assignMgr, setAssignMgr] = useState(client.assignedSalesManager || SALES_MANAGERS[0]);
-  const [assignTl, setAssignTl] = useState(client.assignedSalesTeamLead || SALES_TEAM_LEADS[0]);
-  const [assignExec, setAssignExec] = useState(client.assignedSalesExecutive || client.owner || SALES_EXECUTIVES[0]);
+  const [assignExec, setAssignExec] = useState(
+    client.assignedSalesExecutive || client.owner || salesOwnerOptions[0] || SALES_EXECUTIVES[0]
+  );
+  const [reassignReason, setReassignReason] = useState('');
 
   const matchClientName = (val?: string) => {
     const c = client.companyName.trim().toLowerCase();
@@ -440,18 +454,18 @@ export function ClientProfileView({
   };
 
   const handleSaveAssignment = () => {
-    updateClient(client.id, {
-      assignedSalesManager: assignMgr,
-      assignedSalesTeamLead: assignTl,
-      assignedSalesExecutive: assignExec,
-      owner: assignExec,
-      activityHistory: [
-        appendHistory(`Assigned to ${assignExec} (Mgr: ${assignMgr}, TL: ${assignTl})`),
-        ...(client.activityHistory || []),
-      ],
-    });
-    setAssignModalOpen(false);
-    notify('Sales assignment updated', 'success');
+    const ok = reassignClient(
+      client.id,
+      assignExec,
+      reassignReason.trim() || 'Reassigned from Client Profile'
+    );
+    if (ok) {
+      setAssignModalOpen(false);
+      setReassignReason('');
+      if (!canReassignClient(client, currentUser, managedUsers)) {
+        onBack();
+      }
+    }
   };
 
   return (
@@ -507,9 +521,22 @@ export function ClientProfileView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {perms.canAssignSales && (
-            <button type="button" onClick={() => setAssignModalOpen(true)} className={CM_TOKENS.btnSecondary}>
-              Assign Team
+          {allowReassign && (
+            <button
+              type="button"
+              onClick={() => {
+                const currentOwner = client.assignedSalesExecutive || client.owner || '';
+                setAssignExec(
+                  salesOwnerOptions.find((n) => n !== currentOwner) ||
+                    salesOwnerOptions[0] ||
+                    currentOwner
+                );
+                setReassignReason('');
+                setAssignModalOpen(true);
+              }}
+              className={CM_TOKENS.btnSecondary}
+            >
+              Reassign Client
             </button>
           )}
           {perms.canCreateJobs && (
@@ -616,10 +643,12 @@ export function ClientProfileView({
             </div>
 
             <div className={`${CM_TOKENS.card} p-5 space-y-2.5 text-xs`}>
-              <h3 className="text-sm font-bold text-[#161922] border-b border-[#E6E0D4] pb-2">Assigned Sales Team</h3>
+              <h3 className="text-sm font-bold text-[#161922] border-b border-[#E6E0D4] pb-2">Client Ownership &amp; Team</h3>
+              <p><span className="text-[#686051]">Client Owner:</span> <strong className="text-[#161922]">{client.assignedSalesExecutive || client.owner || '—'}</strong></p>
+              <p><span className="text-[#686051]">Created By:</span> {client.createdBy || client.owner || '—'}</p>
               <p><span className="text-[#686051]">Sales Manager:</span> {client.assignedSalesManager || '—'}</p>
-              <p><span className="text-[#686051]">Team Lead:</span> {client.assignedSalesTeamLead || '—'}</p>
-              <p><span className="text-[#686051]">Sales Executive:</span> {client.assignedSalesExecutive || client.owner || '—'}</p>
+              <p><span className="text-[#686051]">Sales Team Lead:</span> {client.assignedSalesTeamLead || '—'}</p>
+              <p><span className="text-[#686051]">Created Date:</span> <span className="font-mono">{client.createdAt || '—'}</span></p>
               <p><span className="text-[#686051]">Relationship:</span> {client.relationshipType || 'New'} · Priority: {client.accountPriority || 'High'}</p>
             </div>
           </div>
@@ -1435,10 +1464,16 @@ export function ClientProfileView({
 
           <div className={`${CM_TOKENS.card} p-5 space-y-3`}>
             <h3 className="text-sm font-bold text-[#161922] border-b border-[#E6E0D4] pb-2">
-              Complete Audit History ({clientAudits.length + (client.activityHistory?.length || 0)})
+              Ownership &amp; Audit History ({(client.ownershipHistory?.length || 0) + clientAudits.length + (client.activityHistory?.length || 0)})
             </h3>
             <div className="divide-y divide-[#EFEAE0] text-xs max-h-96 overflow-y-auto">
               {[
+                ...(client.ownershipHistory || []).map((o) => ({
+                  id: o.id,
+                  text: `${o.activity}${o.previousOwner ? `: ${o.previousOwner} → ${o.newOwner || '—'}` : ` · Owner: ${o.newOwner || '—'}`}${o.details ? ` (${o.details})` : ''}`,
+                  by: o.actor,
+                  at: o.timestamp,
+                })),
                 ...(client.activityHistory || []).map((h) => ({id: h.id, text: h.text, by: h.by, at: h.at})),
                 ...clientAudits.map((l) => ({id: l.id, text: `${l.action}: ${l.recordLabel}`, by: l.actor, at: l.timestamp})),
               ].map((item) => (
@@ -1596,30 +1631,42 @@ export function ClientProfileView({
         </div>
       </Modal>
 
-      {/* Admin Assign Sales Team Modal */}
-      <Modal open={assignModalOpen} onClose={() => setAssignModalOpen(false)} title="Assign Sales Hierarchy" maxWidth="max-w-md">
+      {/* Reassign Client Owner Modal */}
+      <Modal open={assignModalOpen} onClose={() => setAssignModalOpen(false)} title={`Reassign Client — ${client.companyName}`} maxWidth="max-w-md">
         <div className="space-y-3 text-xs">
-          <div>
-            <label className={CM_TOKENS.label}>Sales Manager</label>
-            <select value={assignMgr} onChange={(e) => setAssignMgr(e.target.value)} className={CM_TOKENS.select}>
-              {SALES_MANAGERS.map((m) => <option key={m} value={m}>{m}</option>)}
-            </select>
+          <div className="p-3 rounded-lg bg-[#F4F0E7] border border-[#E6E0D4] space-y-1">
+            <div>
+              <span className="text-[#686051]">Current Owner:</span>{' '}
+              <strong className="text-[#161922]">{client.assignedSalesExecutive || client.owner}</strong>
+            </div>
+            <p className="text-[11px] text-[#686051]">
+              Grants immediate access to the new owner, revokes the previous owner&apos;s access, and logs the transfer in ownership history.
+            </p>
           </div>
           <div>
-            <label className={CM_TOKENS.label}>Sales Team Lead</label>
-            <select value={assignTl} onChange={(e) => setAssignTl(e.target.value)} className={CM_TOKENS.select}>
-              {SALES_TEAM_LEADS.map((m) => <option key={m} value={m}>{m}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className={CM_TOKENS.label}>Sales Executive</label>
+            <label className={CM_TOKENS.label}>New Client Owner</label>
             <select value={assignExec} onChange={(e) => setAssignExec(e.target.value)} className={CM_TOKENS.select}>
-              {SALES_EXECUTIVES.map((m) => <option key={m} value={m}>{m}</option>)}
+              {salesOwnerOptions.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                  {m === (client.assignedSalesExecutive || client.owner) ? ' (Current)' : ''}
+                </option>
+              ))}
             </select>
+          </div>
+          <div>
+            <label className={CM_TOKENS.label}>Reason / Handover Note</label>
+            <textarea
+              rows={2}
+              value={reassignReason}
+              onChange={(e) => setReassignReason(e.target.value)}
+              placeholder="Territory shift, coverage, or workload balance..."
+              className={CM_TOKENS.input}
+            />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setAssignModalOpen(false)} className={CM_TOKENS.btnSecondary}>Cancel</button>
-            <button type="button" onClick={handleSaveAssignment} className={CM_TOKENS.btnPrimary}>Save Assignment</button>
+            <button type="button" onClick={handleSaveAssignment} className={CM_TOKENS.btnPrimary}>Confirm Reassignment</button>
           </div>
         </div>
       </Modal>

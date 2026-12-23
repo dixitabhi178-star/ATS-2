@@ -46,6 +46,15 @@ import {
 } from './SalesShared';
 import {ClientAccountFormView} from './ClientAccountFormView';
 import {ClientAccountDetailView} from './ClientAccountDetailView';
+import {
+  filterSalesClients,
+  filterSalesContacts,
+  filterSalesInterviews,
+  filterSalesJobs,
+  filterSalesLeads,
+  filterSalesPlacements,
+  filterSalesSubmissions,
+} from '../../utils/salesAccessControl';
 
 const PAGE_SIZE = 8;
 
@@ -134,8 +143,9 @@ const EMPLOYMENT_TYPES: JobRequirement['employmentType'][] = [
  * ===================================================================== */
 export function LeadManagementPage() {
   const {
-    leads,
+    leads: allLeads,
     currentUser,
+    accessProfile,
     addLead,
     updateLead,
     deleteLead,
@@ -146,6 +156,10 @@ export function LeadManagementPage() {
     addAuditLog,
     notify,
   } = useAts();
+  const leads = useMemo(
+    () => filterSalesLeads(allLeads, accessProfile.salesScope),
+    [allLeads, accessProfile.salesScope]
+  );
 
   const canDelete = currentUser?.tier !== 'Individual Contributor';
 
@@ -725,7 +739,28 @@ export function LeadManagementPage() {
  * 2. CLIENT MANAGEMENT
  * ===================================================================== */
 export function ClientManagementPage() {
-  const {clients, requirements, contacts, currentUser, deleteClient, addAuditLog} = useAts();
+  const {
+    clients: allClients,
+    requirements: allRequirements,
+    contacts: allContacts,
+    managedUsers,
+    currentUser,
+    accessProfile,
+    deleteClient,
+    addAuditLog,
+  } = useAts();
+  const clients = useMemo(
+    () => filterSalesClients(allClients, currentUser, managedUsers),
+    [allClients, currentUser, managedUsers]
+  );
+  const requirements = useMemo(
+    () => filterSalesJobs(allRequirements, clients, accessProfile.salesScope),
+    [allRequirements, clients, accessProfile.salesScope]
+  );
+  const contacts = useMemo(
+    () => filterSalesContacts(allContacts, clients, accessProfile.salesScope),
+    [allContacts, clients, accessProfile.salesScope]
+  );
 
   const canDelete = currentUser?.tier !== 'Individual Contributor';
 
@@ -1200,13 +1235,23 @@ export function ClientManagementPage() {
  * ===================================================================== */
 export function ContactManagementPage() {
   const {
-    contacts,
-    clients,
+    contacts: allContacts,
+    clients: allClients,
+    managedUsers,
     currentUser,
+    accessProfile,
     addContact,
     updateContact,
     addAuditLog,
   } = useAts();
+  const clients = useMemo(
+    () => filterSalesClients(allClients, currentUser, managedUsers),
+    [allClients, currentUser, managedUsers]
+  );
+  const contacts = useMemo(
+    () => filterSalesContacts(allContacts, clients, accessProfile.salesScope),
+    [allContacts, clients, accessProfile.salesScope]
+  );
 
   const [recordTab, setRecordTab] = useState<'all' | 'companies' | 'pocs' | 'archived'>('all');
   const [search, setSearch] = useState('');
@@ -2050,12 +2095,14 @@ export function ContactManagementPage() {
  * ===================================================================== */
 export function JobRequirementsSalesPage() {
   const {
-    requirements,
-    clients,
-    submissions,
-    interviews,
-    placements,
+    requirements: allRequirements,
+    clients: allClients,
+    submissions: allSubmissions,
+    interviews: allInterviews,
+    placements: allPlacements,
+    managedUsers,
     currentUser,
+    accessProfile,
     addRequirement,
     updateRequirement,
     deleteRequirement,
@@ -2063,6 +2110,26 @@ export function JobRequirementsSalesPage() {
     addAuditLog,
     notify,
   } = useAts();
+  const clients = useMemo(
+    () => filterSalesClients(allClients, currentUser, managedUsers),
+    [allClients, currentUser, managedUsers]
+  );
+  const requirements = useMemo(
+    () => filterSalesJobs(allRequirements, clients, accessProfile.salesScope),
+    [allRequirements, clients, accessProfile.salesScope]
+  );
+  const submissions = useMemo(
+    () => filterSalesSubmissions(allSubmissions, clients, requirements, accessProfile.salesScope),
+    [allSubmissions, clients, requirements, accessProfile.salesScope]
+  );
+  const interviews = useMemo(
+    () => filterSalesInterviews(allInterviews, clients, submissions, accessProfile.salesScope),
+    [allInterviews, clients, submissions, accessProfile.salesScope]
+  );
+  const placements = useMemo(
+    () => filterSalesPlacements(allPlacements, clients, submissions, accessProfile.salesScope),
+    [allPlacements, clients, submissions, accessProfile.salesScope]
+  );
 
   const canDelete = currentUser?.tier !== 'Individual Contributor';
   const showCommercials = currentUser?.tier !== 'Individual Contributor';

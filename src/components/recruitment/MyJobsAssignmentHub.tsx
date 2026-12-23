@@ -1,6 +1,7 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {
   ArrowLeftRight,
+  ArrowRight,
   BarChart3,
   Briefcase,
   CheckCircle2,
@@ -8,6 +9,8 @@ import {
   Download,
   History,
   Layers,
+  Search,
+  Trash2,
   UserCheck,
   UserPlus,
   Users,
@@ -72,11 +75,13 @@ export function MyJobsAssignmentHub({
 }) {
   const {
     requirements,
+    clients,
     jobAssignments,
     jobAssignmentHistory,
     assignJobToTeamLead,
     assignJobToRecruiters,
     reassignJobAssignment,
+    removeJobAssignment,
     currentUser,
     recordReportExport,
   } = useAts();
@@ -89,7 +94,7 @@ export function MyJobsAssignmentHub({
         tl.name.toLowerCase() === (currentUser?.name || '').toLowerCase() ||
         tl.email.toLowerCase() === (currentUser?.email || '').toLowerCase()
     );
-    return matched || ROSTER_TEAM_LEADS[0]; // Default demo TL = Rahul Sharma (TL001)
+    return matched || ROSTER_TEAM_LEADS[0]; // Default demo TL = Amit Verma (TL004)
   }, [currentUser]);
 
   const [tab, setTab] = useState<string>(initialTab || (isManager ? 'all' : 'team-jobs'));
@@ -100,10 +105,15 @@ export function MyJobsAssignmentHub({
   const [selectedJobId, setSelectedJobId] = useState<string>(requirements[0]?.id || '');
   const [assignModalOpen, setAssignModalOpen] = useState(false);
 
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
+
   // Assignment form state
   const [formTlId, setFormTlId] = useState<string>(
     isManager ? ROSTER_TEAM_LEADS[0].id : currentTeamLead.id
   );
+  const [formClientName, setFormClientName] = useState<string>('');
+  const [formStatus, setFormStatus] = useState<'Active' | 'On Hold' | 'Closed'>('Active');
+  const [recruiterSearch, setRecruiterSearch] = useState<string>('');
   const [formRecruiterIds, setFormRecruiterIds] = useState<string[]>([]);
   const [formPriority, setFormPriority] = useState<'High' | 'Medium' | 'Low'>('High');
   const [formTargetSubs, setFormTargetSubs] = useState<number>(4);
@@ -177,19 +187,79 @@ export function MyJobsAssignmentHub({
   const selectedJob: JobRequirement | undefined =
     visibleJobs.find((j) => j.id === selectedJobId) || visibleJobs[0];
 
+  useEffect(() => {
+    if (selectedJob) {
+      setFormClientName(selectedJob.client || '');
+    }
+  }, [selectedJob?.id, selectedJob?.client]);
+
+  const selectedTl = useMemo(() => {
+    const tlId = isManager ? formTlId : currentTeamLead.id;
+    return ROSTER_TEAM_LEADS.find((tl) => tl.id === tlId) || ROSTER_TEAM_LEADS[0];
+  }, [isManager, formTlId, currentTeamLead]);
+
+  const clientOptions = useMemo(() => {
+    const names = new Set<string>();
+    if (selectedJob?.client) names.add(selectedJob.client);
+    clients.forEach((c) => {
+      if (c.companyName) names.add(c.companyName);
+    });
+    return Array.from(names);
+  }, [clients, selectedJob?.client]);
+
+  const existingAssignmentsForJob = useMemo(() => {
+    if (!selectedJob) return [];
+    return jobAssignments.filter((a) => a.jobId === selectedJob.id);
+  }, [jobAssignments, selectedJob]);
+
+  const assignedAssignmentByRecId = useMemo(() => {
+    const map = new Map<string, (typeof jobAssignments)[number]>();
+    existingAssignmentsForJob.forEach((a) => map.set(a.recruiterId, a));
+    return map;
+  }, [existingAssignmentsForJob]);
+
+  const filteredRecruitersForTl = useMemo(() => {
+    const q = recruiterSearch.trim().toLowerCase();
+    if (!q) return availableRecruitersForTl;
+    return availableRecruitersForTl.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.code.toLowerCase().includes(q) ||
+        (r.designation || '').toLowerCase().includes(q) ||
+        r.focusArea.toLowerCase().includes(q)
+    );
+  }, [availableRecruitersForTl, recruiterSearch]);
+
   const openAssignModal = (job: JobRequirement) => {
     setSelectedJobId(job.id);
     setFormTlId(isManager ? formTlId : currentTeamLead.id);
+    setFormClientName(job.client || '');
+    setFormStatus(
+      job.status === 'Closed' ? 'Closed' : job.status === 'On Hold' ? 'On Hold' : 'Active'
+    );
     setFormPriority(job.priority === 'Normal' ? 'Low' : job.priority);
     setFormTargetDate(job.expectedClosureDate || '2027-01-10');
     setFormRecruiterIds([]);
+    setRecruiterSearch('');
     setAssignModalOpen(true);
   };
 
   const toggleRecruiterSelection = (id: string) => {
+    if (assignedAssignmentByRecId.has(id)) return;
     setFormRecruiterIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
+  };
+
+  const handleSelectAllRecruiters = () => {
+    const unassignedIds = filteredRecruitersForTl
+      .filter((r) => !assignedAssignmentByRecId.has(r.id))
+      .map((r) => r.id);
+    setFormRecruiterIds((prev) => Array.from(new Set([...prev, ...unassignedIds])));
+  };
+
+  const handleDeselectAllRecruiters = () => {
+    setFormRecruiterIds([]);
   };
 
   const handleConfirmTeamLeadAssign = () => {
@@ -207,7 +277,18 @@ export function MyJobsAssignmentHub({
     }
   };
 
-  const handleConfirmRecruiterAssign = () => {
+  const handleAssignToTeamLeadInForm = () => {
+    if (!selectedJob) return;
+    assignJobToTeamLead(
+      selectedJob.id,
+      isManager ? formTlId : currentTeamLead.id,
+      formPriority,
+      formTargetDate,
+      formInstructions
+    );
+  };
+
+  const handleAssignSelectedRecruiters = (closeModalAfter: boolean) => {
     if (!selectedJob) return;
     const ok = assignJobToRecruiters({
       jobId: selectedJob.id,
@@ -217,12 +298,40 @@ export function MyJobsAssignmentHub({
       targetSubmissions: formTargetSubs,
       targetDate: formTargetDate,
       instructions: formInstructions,
+      clientName: formClientName,
     });
     if (ok) {
-      setAssignModalOpen(false);
       setFormRecruiterIds([]);
       setFormInstructions('');
+      if (closeModalAfter) setAssignModalOpen(false);
     }
+  };
+
+  const handleConfirmAndSubmit = () => {
+    if (!selectedJob) return;
+    if (formRecruiterIds.length > 0) {
+      handleAssignSelectedRecruiters(true);
+      return;
+    }
+    if (isManager) {
+      const ok = assignJobToTeamLead(
+        selectedJob.id,
+        formTlId,
+        formPriority,
+        formTargetDate,
+        formInstructions
+      );
+      if (ok) {
+        setFormInstructions('');
+        setAssignModalOpen(false);
+      }
+      return;
+    }
+    handleAssignSelectedRecruiters(true);
+  };
+
+  const handleRemoveAssignment = (assignmentId: string) => {
+    removeJobAssignment(assignmentId, 'Removed via Assign Job workflow.');
   };
 
   const handleReassign = () => {
@@ -362,180 +471,428 @@ export function MyJobsAssignmentHub({
     </div>
   );
 
-  const renderAssignRecruiterForm = (inModal = false) => (
-    <div className={inModal ? 'space-y-4' : 'bg-white border border-slate-200 rounded-xl p-5 max-w-3xl space-y-4'}>
-      {!inModal && (
-        <div>
-          <h3 className="text-sm font-bold text-slate-900">Assign Job to Recruiter</h3>
-          <p className="text-xs text-slate-500">
-            Select a job, review recruiter workload, and assign one or multiple recruiters.
-          </p>
-        </div>
-      )}
+  const renderAssignRecruiterForm = (inModal = false) => {
+    const assignableCount = filteredRecruitersForTl.filter(
+      (r) => !assignedAssignmentByRecId.has(r.id)
+    ).length;
+    const assignerLabel = currentUser?.name
+      ? `${currentUser.name}`
+      : 'Admin / Recruitment Manager';
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="sm:col-span-3">
-          <label className={labelCls}>Select Job Requirement</label>
-          <select
-            value={selectedJob?.id || ''}
-            onChange={(e) => setSelectedJobId(e.target.value)}
-            className={inputCls}
-          >
-            {visibleJobs.map((j) => (
-              <option key={j.id} value={j.id}>
-                {j.code} — {j.title} ({j.client})
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className={labelCls}>Job ID</label>
-          <input readOnly value={selectedJob?.code || ''} className={`${inputCls} bg-slate-50`} />
-        </div>
-        <div>
-          <label className={labelCls}>Job Title</label>
-          <input readOnly value={selectedJob?.title || ''} className={`${inputCls} bg-slate-50`} />
-        </div>
-        <div>
-          <label className={labelCls}>Client Name</label>
-          <input readOnly value={selectedJob?.client || ''} className={`${inputCls} bg-slate-50`} />
-        </div>
-      </div>
-
-      {isManager ? (
-        <div>
-          <label className={labelCls}>Select Recruitment Team Lead</label>
-          <select
-            value={formTlId}
-            onChange={(e) => {
-              setFormTlId(e.target.value);
-              setFormRecruiterIds([]);
-            }}
-            className={inputCls}
-          >
-            {ROSTER_TEAM_LEADS.map((tl) => (
-              <option key={tl.id} value={tl.id}>
-                {tl.name} ({tl.code}) — {tl.teamName}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : (
-        <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-800">
-          Authorized Team: <strong>{currentTeamLead.name} ({currentTeamLead.code})</strong> — {currentTeamLead.teamName}
-        </div>
-      )}
-
-      <div>
-        <label className={labelCls}>
-          Select Recruiter(s) — Check active workload before assigning
-        </label>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-          {availableRecruitersForTl.map((rec) => {
-            const activeCount = workloadByRecId[rec.id] || 0;
-            const full = activeCount >= rec.maxCapacity;
-            const checked = formRecruiterIds.includes(rec.id);
-            return (
-              <label
-                key={rec.id}
-                className={`flex items-center justify-between gap-2 p-3 rounded-lg border cursor-pointer ${
-                  checked
-                    ? 'bg-indigo-50 border-indigo-400'
-                    : 'bg-white border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleRecruiterSelection(rec.id)}
-                  />
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-900 truncate">
-                      {rec.name} ({rec.code})
-                    </p>
-                    <p className="text-[10px] text-slate-500">{rec.focusArea}</p>
-                  </div>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${badgeCls(
-                    full ? 'rose' : activeCount >= rec.maxCapacity - 1 ? 'amber' : 'emerald'
-                  )}`}
-                >
-                  {activeCount} / {rec.maxCapacity} jobs
-                </span>
-              </label>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div>
-          <label className={labelCls}>Priority</label>
-          <select
-            value={formPriority}
-            onChange={(e) => setFormPriority(e.target.value as 'High' | 'Medium' | 'Low')}
-            className={inputCls}
-          >
-            <option value="High">High</option>
-            <option value="Medium">Medium</option>
-            <option value="Low">Low</option>
-          </select>
-        </div>
-        <div>
-          <label className={labelCls}>Target Submissions</label>
-          <input
-            type="number"
-            min={1}
-            max={50}
-            value={formTargetSubs}
-            onChange={(e) => setFormTargetSubs(Number(e.target.value) || 3)}
-            className={inputCls}
-          />
-        </div>
-        <div>
-          <label className={labelCls}>Target Completion Date</label>
-          <input
-            type="date"
-            value={formTargetDate}
-            onChange={(e) => setFormTargetDate(e.target.value)}
-            className={inputCls}
-          />
-        </div>
-      </div>
-
-      <div>
-        <label className={labelCls}>Instructions / Remarks</label>
-        <textarea
-          rows={2}
-          value={formInstructions}
-          onChange={(e) => setFormInstructions(e.target.value)}
-          placeholder="Add sourcing notes, rate guidelines, or client expectations..."
-          className={inputCls}
-        />
-      </div>
-
-      <div className="flex justify-end gap-2 pt-2">
-        {inModal && (
-          <button
-            type="button"
-            onClick={() => setAssignModalOpen(false)}
-            className="px-3 py-2 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg"
-          >
-            Cancel
-          </button>
+    return (
+      <div
+        className={
+          inModal
+            ? 'space-y-5'
+            : 'bg-white border border-slate-200 rounded-xl p-5 max-w-4xl space-y-5'
+        }
+      >
+        {!inModal && (
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">
+              Assign Job — {selectedJob?.code || 'JOB-0001'}
+            </h3>
+            <p className="text-xs text-slate-500">
+              Assign this requirement to a Recruitment Team Lead and multiple recruiters with full assignment history.
+            </p>
+          </div>
         )}
-        <button
-          type="button"
-          onClick={handleConfirmRecruiterAssign}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
-        >
-          <CheckCircle2 className="w-3.5 h-3.5" /> Confirm & Assign Job
-        </button>
+
+        {/* 1. Job Assignment Details */}
+        <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h4 className="text-xs font-bold text-slate-800">1. Job Assignment Details</h4>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badgeCls(formStatus === 'Active' ? 'emerald' : formStatus === 'On Hold' ? 'amber' : 'slate')}`}>
+              {formStatus}
+            </span>
+          </div>
+
+          {!inModal && (
+            <div>
+              <label className={labelCls}>Select Job Requirement</label>
+              <select
+                value={selectedJob?.id || ''}
+                onChange={(e) => {
+                  setSelectedJobId(e.target.value);
+                  setFormRecruiterIds([]);
+                }}
+                className={inputCls}
+              >
+                {visibleJobs.map((j) => (
+                  <option key={j.id} value={j.id}>
+                    {j.code} — {j.title} ({j.client})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className={labelCls}>Job ID</label>
+              <input
+                readOnly
+                value={selectedJob?.code || ''}
+                className={`${inputCls} bg-white font-mono font-semibold text-indigo-700`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Job Title</label>
+              <input
+                readOnly
+                value={selectedJob?.title || ''}
+                className={`${inputCls} bg-white font-medium text-slate-900`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Client</label>
+              <select
+                value={formClientName}
+                onChange={(e) => setFormClientName(e.target.value)}
+                className={inputCls}
+              >
+                {clientOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Assigned By</label>
+              <input
+                readOnly
+                value={assignerLabel}
+                className={`${inputCls} bg-white text-slate-700`}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className={labelCls}>Priority</label>
+              <select
+                value={formPriority}
+                onChange={(e) => setFormPriority(e.target.value as 'High' | 'Medium' | 'Low')}
+                className={inputCls}
+              >
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelCls}>Assignment Date</label>
+              <input
+                readOnly
+                value={todayIso}
+                className={`${inputCls} bg-white tabular-nums text-slate-700`}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Status</label>
+              <select
+                value={formStatus}
+                onChange={(e) => setFormStatus(e.target.value as 'Active' | 'On Hold' | 'Closed')}
+                className={inputCls}
+              >
+                <option value="Active">Active</option>
+                <option value="On Hold">On Hold</option>
+                <option value="Closed">Closed</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* 2. Select Team Lead Recruiter */}
+        <div className="space-y-2">
+          <h4 className="text-xs font-bold text-slate-800">2. Select Team Lead Recruiter</h4>
+          {isManager ? (
+            <select
+              value={formTlId}
+              onChange={(e) => {
+                setFormTlId(e.target.value);
+                setFormRecruiterIds([]);
+              }}
+              className={inputCls}
+            >
+              {ROSTER_TEAM_LEADS.map((tl) => (
+                <option key={tl.id} value={tl.id}>
+                  {tl.name} ({tl.code}) — {tl.teamName}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-800">
+              Team Lead: <strong>{currentTeamLead.name} ({currentTeamLead.code})</strong> — {currentTeamLead.teamName}
+            </div>
+          )}
+        </div>
+
+        {/* 3. Assign Recruiters */}
+        <div className="space-y-2.5">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-bold text-slate-800">3. Assign Recruiters</h4>
+              <p className="text-[11px] text-slate-500">
+                {formRecruiterIds.length} newly selected · {existingAssignmentsForJob.length} already assigned to {selectedJob?.code || 'this job'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSelectAllRecruiters}
+                disabled={assignableCount === 0}
+                className="px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+              >
+                Select All Recruiters
+              </button>
+              <button
+                type="button"
+                onClick={handleDeselectAllRecruiters}
+                disabled={formRecruiterIds.length === 0}
+                className="px-2.5 py-1.5 text-[11px] font-semibold bg-white border border-slate-300 text-slate-700 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+              >
+                Deselect All
+              </button>
+            </div>
+          </div>
+
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={recruiterSearch}
+              onChange={(e) => setRecruiterSearch(e.target.value)}
+              placeholder="Search recruiters by name, designation, or specialty..."
+              className={`${inputCls} pl-8`}
+            />
+          </div>
+
+          <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="max-h-64 overflow-y-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 sticky top-0 z-10">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold w-12 text-center">Select</th>
+                    <th className="px-3 py-2 font-semibold">Recruiter Name</th>
+                    <th className="px-3 py-2 font-semibold">Designation</th>
+                    <th className="px-3 py-2 font-semibold">Workload</th>
+                    <th className="px-3 py-2 font-semibold text-right">Status / Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {filteredRecruitersForTl.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-6 text-center text-slate-500">
+                        No active recruiters match your search for this Team Lead.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredRecruitersForTl.map((rec) => {
+                      const activeCount = workloadByRecId[rec.id] || 0;
+                      const full = activeCount >= rec.maxCapacity;
+                      const existing = assignedAssignmentByRecId.get(rec.id);
+                      const checked = Boolean(existing) || formRecruiterIds.includes(rec.id);
+                      return (
+                        <tr
+                          key={rec.id}
+                          onClick={() => !existing && toggleRecruiterSelection(rec.id)}
+                          className={`${
+                            existing
+                              ? 'bg-emerald-50/40'
+                              : checked
+                              ? 'bg-indigo-50/60 cursor-pointer'
+                              : 'hover:bg-slate-50 cursor-pointer'
+                          }`}
+                        >
+                          <td
+                            className="px-3 py-2.5 text-center"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={Boolean(existing)}
+                              onChange={() => toggleRecruiterSelection(rec.id)}
+                              className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:opacity-60"
+                            />
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <p className="font-semibold text-slate-900">
+                              {rec.name}{' '}
+                              <span className="font-mono text-[10px] font-normal text-slate-500">
+                                ({rec.code})
+                              </span>
+                            </p>
+                            <p className="text-[10px] text-slate-500">{rec.focusArea}</p>
+                          </td>
+                          <td className="px-3 py-2.5 text-slate-700">
+                            {rec.designation || 'Technical Recruiter'}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border whitespace-nowrap ${badgeCls(
+                                full ? 'rose' : activeCount >= rec.maxCapacity - 1 ? 'amber' : 'emerald'
+                              )}`}
+                            >
+                              {activeCount} / {rec.maxCapacity} jobs
+                            </span>
+                          </td>
+                          <td
+                            className="px-3 py-2.5 text-right whitespace-nowrap"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {existing ? (
+                              <div className="inline-flex items-center gap-2">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badgeCls('emerald')}`}
+                                >
+                                  Already Assigned
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveAssignment(existing.id)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-md hover:bg-rose-100"
+                                >
+                                  <Trash2 className="w-3 h-3" /> Remove
+                                </button>
+                              </div>
+                            ) : checked ? (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badgeCls('indigo')}`}
+                              >
+                                Selected
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-slate-400">Available</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        {/* Target & Instructions */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className={labelCls}>Target Submissions</label>
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={formTargetSubs}
+              onChange={(e) => setFormTargetSubs(Number(e.target.value) || 3)}
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className={labelCls}>Target Completion Date</label>
+            <input
+              type="date"
+              value={formTargetDate}
+              onChange={(e) => setFormTargetDate(e.target.value)}
+              className={inputCls}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className={labelCls}>Instructions / Remarks</label>
+          <textarea
+            rows={2}
+            value={formInstructions}
+            onChange={(e) => setFormInstructions(e.target.value)}
+            placeholder="Add sourcing notes, rate guidelines, or client expectations..."
+            className={inputCls}
+          />
+        </div>
+
+        {/* 5. Assignment Workflow */}
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
+          <h4 className="text-[11px] font-bold text-slate-700 uppercase tracking-wide">
+            Assignment Workflow
+          </h4>
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-stretch">
+            {[
+              {
+                title: 'Admin / Manager',
+                desc: `Creates & assigns ${selectedJob?.code || 'JOB-0001'}`,
+              },
+              {
+                title: `Team Lead – ${selectedTl.name}`,
+                desc: 'Manages recruiter allocation',
+              },
+              {
+                title: 'Selected Recruiters',
+                desc: 'Receive job in My Jobs',
+              },
+              {
+                title: 'Sourcing & Submission',
+                desc: 'Submit matched candidates',
+              },
+            ].map((step, idx, arr) => (
+              <div key={step.title} className="relative flex items-center gap-2">
+                <div className="flex-1 h-full bg-white border border-slate-200 rounded-lg px-2.5 py-2">
+                  <p className="text-[11px] font-bold text-slate-900 leading-tight">{step.title}</p>
+                  <p className="text-[10px] text-slate-500 mt-0.5 leading-snug">{step.desc}</p>
+                </div>
+                {idx < arr.length - 1 && (
+                  <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0 hidden sm:block" />
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* 4. Assignment Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
+          <div className="flex items-center gap-2">
+            {isManager && (
+              <button
+                type="button"
+                onClick={handleAssignToTeamLeadInForm}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-indigo-300 text-indigo-700 rounded-lg hover:bg-indigo-50"
+              >
+                <Users className="w-3.5 h-3.5" /> Assign to Team Lead
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {inModal && (
+              <button
+                type="button"
+                onClick={() => setAssignModalOpen(false)}
+                className="px-3 py-2 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg hover:bg-slate-200"
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleAssignSelectedRecruiters(false)}
+              disabled={formRecruiterIds.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-slate-300 text-slate-800 rounded-lg hover:bg-slate-50 disabled:opacity-50"
+            >
+              <UserPlus className="w-3.5 h-3.5" /> Assign to Selected Recruiters
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmAndSubmit}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" /> Confirm & Submit
+            </button>
+          </div>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="space-y-5">
@@ -767,6 +1124,7 @@ export function MyJobsAssignmentHub({
                   <th className="px-3 py-2.5 font-semibold">Deadline</th>
                   <th className="px-3 py-2.5 font-semibold">Status</th>
                   <th className="px-3 py-2.5 font-semibold">Performance</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -796,6 +1154,15 @@ export function MyJobsAssignmentHub({
                           </div>
                           <span className="text-[10px] font-semibold text-slate-600">{pct}%</span>
                         </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveAssignment(a.id)}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-md hover:bg-rose-100"
+                        >
+                          <Trash2 className="w-3 h-3" /> Remove
+                        </button>
                       </td>
                     </tr>
                   );
@@ -829,7 +1196,19 @@ export function MyJobsAssignmentHub({
                 {jobAssignmentHistory.map((h) => (
                   <tr key={h.id}>
                     <td className="px-4 py-2.5 font-semibold text-slate-900">{h.jobCode} · {h.jobTitle}</td>
-                    <td className="px-4 py-2.5 text-indigo-700 font-semibold">{h.action}</td>
+                    <td className="px-4 py-2.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badgeCls(
+                          h.action === 'Removed'
+                            ? 'rose'
+                            : h.action === 'Reassigned'
+                            ? 'amber'
+                            : 'indigo'
+                        )}`}
+                      >
+                        {h.action}
+                      </span>
+                    </td>
                     <td className="px-4 py-2.5 text-slate-500">{h.previousRecruiter}</td>
                     <td className="px-4 py-2.5 text-slate-800">{h.newRecruiter}</td>
                     <td className="px-4 py-2.5 text-slate-600">{h.teamLeadName}</td>
@@ -849,7 +1228,7 @@ export function MyJobsAssignmentHub({
         onClose={() => setAssignModalOpen(false)}
         title={`Assign Job — ${selectedJob?.code || ''}`}
         subtitle="Select Team Lead and one or more active recruiters to assign this requirement."
-        maxWidth="max-w-2xl"
+        maxWidth="max-w-4xl"
       >
         {renderAssignRecruiterForm(true)}
       </Modal>

@@ -1,8 +1,9 @@
-import React, {useMemo, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   AlertCircle,
   Bookmark,
   Briefcase,
+  Check,
   CheckCircle2,
   Clock,
   Download,
@@ -19,12 +20,29 @@ import {
   Send,
   ShieldCheck,
   StickyNote,
+  Trash2,
+  Upload,
   User,
   X,
 } from 'lucide-react';
 import {useAts} from '../../context/AtsContext';
 import {JOB_BOARDS} from '../../data/roles';
-import {ResumeVersion} from '../../types/ats';
+import {CrmAttachment, ResumeVersion} from '../../types/ats';
+import {
+  COUNTRY_DROPDOWN_OPTIONS,
+  HIRING_COUNTRIES,
+  HiringCountry,
+  INDIA_OCI_NOTICE,
+  NATIONALITY_OPTIONS,
+  VISA_STATUS_OPTIONS,
+  WORK_AUTH_BY_COUNTRY,
+  evaluateCandidateEligibility,
+  getCandidateWorkAuthTypes,
+  inferCandidateCurrentCountry,
+  inferCandidateSponsorshipRequired,
+  isUnrestrictedAuth,
+  normalizeCountryValue,
+} from '../../utils/workAuthorization';
 import {Avatar} from '../shared/UIPrimitives';
 import {CandidateSubmissionModal} from './CandidateSubmissionModal';
 
@@ -78,6 +96,51 @@ export function CandidateProfileModal() {
   const [commSubject, setCommSubject] = useState('');
   const [commText, setCommText] = useState('');
 
+  // Visa & Eligibility state (Section 6)
+  const visaDocInputRef = useRef<HTMLInputElement>(null);
+  const [eligCurrentCountry, setEligCurrentCountry] = useState('USA');
+  const [eligCurrentLocation, setEligCurrentLocation] = useState('');
+  const [eligNationality, setEligNationality] = useState('American');
+  const [eligHiringCountry, setEligHiringCountry] = useState<HiringCountry>('USA');
+  const [eligWorkAuthTypes, setEligWorkAuthTypes] = useState<string[]>(['US Citizen']);
+  const [eligVisaStatus, setEligVisaStatus] = useState('Not Applicable (Citizen / PR)');
+  const [eligVisaExpiry, setEligVisaExpiry] = useState('');
+  const [eligSponsorship, setEligSponsorship] = useState<'Yes' | 'No'>('No');
+  const [eligTransfer, setEligTransfer] = useState<'Yes' | 'No' | 'N/A'>('N/A');
+  const [eligCurrentlyAuth, setEligCurrentlyAuth] = useState<'Yes' | 'No' | 'Pending Verification'>('Yes');
+  const [eligRelocationReq, setEligRelocationReq] = useState<'Yes' | 'No'>('No');
+  const [eligPassportAvail, setEligPassportAvail] = useState<'Yes' | 'No'>('Yes');
+  const [eligWorkAuthDoc, setEligWorkAuthDoc] = useState<CrmAttachment | undefined>(undefined);
+  const [eligVerificationStatus, setEligVerificationStatus] = useState<'Pending' | 'Verified' | 'Rejected'>('Pending');
+
+  useEffect(() => {
+    if (!candidate) return;
+    const inferredCountry = inferCandidateCurrentCountry(candidate);
+    const inferredHiring = candidate.hiringCountry || normalizeCountryValue(inferredCountry);
+    const authTypes = getCandidateWorkAuthTypes(candidate);
+    const unrestricted = authTypes.every(isUnrestrictedAuth);
+
+    setEligCurrentCountry(inferredCountry);
+    setEligCurrentLocation(candidate.location || '');
+    setEligNationality(
+      candidate.nationality ||
+        (inferredHiring === 'India' ? 'Indian' : inferredHiring === 'Canada' ? 'Canadian' : 'American')
+    );
+    setEligHiringCountry(inferredHiring);
+    setEligWorkAuthTypes(authTypes);
+    setEligVisaStatus(
+      candidate.visaStatus || (unrestricted ? 'Not Applicable (Citizen / PR)' : 'Active / Valid')
+    );
+    setEligVisaExpiry(candidate.visaExpiryDate || '');
+    setEligSponsorship(inferCandidateSponsorshipRequired(candidate));
+    setEligTransfer(candidate.transferRequired || (unrestricted ? 'N/A' : 'No'));
+    setEligCurrentlyAuth(candidate.currentlyAuthorizedToWork || 'Yes');
+    setEligRelocationReq(candidate.relocationRequired || (candidate.relocation === 'Open' ? 'No' : 'Yes'));
+    setEligPassportAvail(candidate.passportAvailability || 'Yes');
+    setEligWorkAuthDoc(candidate.workAuthDocument);
+    setEligVerificationStatus(candidate.workAuthVerificationStatus || 'Pending');
+  }, [candidate]);
+
   const candidateSubs = useMemo(
     () => (candidate ? submissions.filter((s) => s.candidateId === candidate.id) : []),
     [submissions, candidate]
@@ -105,19 +168,70 @@ export function CandidateProfileModal() {
   const roleSlug = candidate.title.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
   const suggestedFile = `${baseFileName}_${roleSlug}_${boardLabel}_Resume.docx`;
 
-  // Dynamic eligibility preview checks
-  const visaMatches = matchedReq
-    ? matchedReq.visaAllowed.some((v) =>
-        v.toLowerCase().includes(candidate.workAuthorization.toLowerCase().split(' ')[0])
-      )
-    : false;
-  const locMatches = matchedReq
-    ? candidate.location.toLowerCase().includes(matchedReq.location.toLowerCase().split(',')[0])
-    : false;
-  const sponsorshipOk =
-    candidate.workAuthorization === 'US Citizen' ||
-    candidate.workAuthorization === 'Green Card' ||
-    candidate.workAuthorization === 'TN Visa';
+  // Live multi-country eligibility matching against matched requirement
+  const eligibility = matchedReq
+    ? evaluateCandidateEligibility(candidate, matchedReq, {
+        currentCountry: eligCurrentCountry,
+        hiringCountry: eligHiringCountry,
+        workAuthorizationTypes: eligWorkAuthTypes,
+        visaExpiryDate: eligVisaExpiry,
+        visaStatus: eligVisaStatus,
+        sponsorshipRequired: eligSponsorship,
+        location: eligCurrentLocation,
+        relocationRequired: eligRelocationReq,
+        currentlyAuthorizedToWork: eligCurrentlyAuth,
+        workAuthVerificationStatus: eligVerificationStatus,
+      })
+    : null;
+
+  const toggleEligWorkAuth = (item: string) => {
+    setEligWorkAuthTypes((prev) =>
+      prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]
+    );
+  };
+
+  const handleEligHiringCountryChange = (nextCountry: HiringCountry) => {
+    setEligHiringCountry(nextCountry);
+    const validForCountry = WORK_AUTH_BY_COUNTRY[nextCountry];
+    setEligWorkAuthTypes((prev) => {
+      const kept = prev.filter((item) => validForCountry.includes(item));
+      return kept.length > 0 ? kept : [validForCountry[0]];
+    });
+  };
+
+  const handleEligDocUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setEligWorkAuthDoc({
+      id: `wad-${Date.now()}`,
+      name: file.name,
+      type: 'Work Authorization',
+      uploadedAt: new Date().toISOString().slice(0, 10),
+    });
+    notify(`Attached ${file.name}`, 'success');
+    e.target.value = '';
+  };
+
+  const handleSaveEligibility = () => {
+    const normalizedLocation = eligCurrentLocation.trim() || candidate.location;
+    updateCandidateProfile(candidate.id, {
+      location: normalizedLocation,
+      currentCountry: eligCurrentCountry,
+      nationality: eligNationality,
+      hiringCountry: eligHiringCountry,
+      workAuthorizationTypes: eligWorkAuthTypes.length > 0 ? eligWorkAuthTypes : [candidate.workAuthorization],
+      visaStatus: eligVisaStatus,
+      visaExpiryDate: eligVisaExpiry || undefined,
+      sponsorshipRequired: eligSponsorship,
+      transferRequired: eligTransfer,
+      currentlyAuthorizedToWork: eligCurrentlyAuth,
+      relocationRequired: eligRelocationReq,
+      passportAvailability: eligPassportAvail,
+      workAuthDocument: eligWorkAuthDoc,
+      workAuthVerificationStatus: eligVerificationStatus,
+    });
+    notify('Saved Visa & Eligibility details', 'success');
+  };
 
   const scrollToSection = (id: string) => {
     setActiveNav(id);
@@ -343,53 +457,80 @@ export function CandidateProfileModal() {
           {/* Right Scrollable Sections */}
           <div ref={scrollPaneRef} className="flex-1 min-w-0 overflow-y-auto p-5 space-y-4">
             {/* Candidate Eligibility Preview Card */}
-            {matchedReq && (
-              <div className="bg-amber-50/60 border border-amber-200 rounded-2xl p-4 space-y-3">
+            {matchedReq && eligibility && (
+              <div
+                className={`border rounded-2xl p-4 space-y-3 ${
+                  eligibility.overallStatus === 'Eligible'
+                    ? 'bg-emerald-50/60 border-emerald-200'
+                    : eligibility.overallStatus === 'Not Eligible'
+                    ? 'bg-rose-50/60 border-rose-200'
+                    : 'bg-amber-50/60 border-amber-200'
+                }`}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-amber-600" />
+                    <ShieldCheck
+                      className={`w-4 h-4 ${
+                        eligibility.overallStatus === 'Eligible'
+                          ? 'text-emerald-600'
+                          : eligibility.overallStatus === 'Not Eligible'
+                          ? 'text-rose-600'
+                          : 'text-amber-600'
+                      }`}
+                    />
                     Candidate Eligibility Preview · {matchedReq.code} ({matchedReq.title})
                   </div>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-semibold">
-                    <AlertCircle className="w-3 h-3" /> Manual Verification Required
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-                  <div className="bg-white border border-amber-100 rounded-xl px-3 py-2">
-                    <div className="text-[10px] text-slate-500">Work Authorization</div>
-                    <div
-                      className={`text-xs font-bold mt-0.5 ${
-                        visaMatches ? 'text-emerald-600' : 'text-amber-600'
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] font-bold text-slate-700">
+                      {eligibility.score}% Fit
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${
+                        eligibility.overallStatus === 'Eligible'
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                          : eligibility.overallStatus === 'Not Eligible'
+                          ? 'bg-rose-100 text-rose-800 border-rose-300'
+                          : 'bg-amber-100 text-amber-800 border-amber-300'
                       }`}
                     >
-                      {visaMatches ? 'Matches' : 'Needs Review'}
-                    </div>
-                  </div>
-                  <div className="bg-white border border-amber-100 rounded-xl px-3 py-2">
-                    <div className="text-[10px] text-slate-500">Job Location</div>
-                    <div
-                      className={`text-xs font-bold mt-0.5 ${
-                        locMatches ? 'text-emerald-600' : 'text-amber-600'
-                      }`}
-                    >
-                      {locMatches ? 'Matches' : 'Needs Review'}
-                    </div>
-                  </div>
-                  <div className="bg-white border border-amber-100 rounded-xl px-3 py-2">
-                    <div className="text-[10px] text-slate-500">Employment Type</div>
-                    <div className="text-xs font-bold text-emerald-600 mt-0.5">Matches</div>
-                  </div>
-                  <div className="bg-white border border-amber-100 rounded-xl px-3 py-2">
-                    <div className="text-[10px] text-slate-500">Sponsorship</div>
-                    <div
-                      className={`text-xs font-bold mt-0.5 ${
-                        sponsorshipOk ? 'text-emerald-600' : 'text-amber-600'
-                      }`}
-                    >
-                      {sponsorshipOk ? 'Matches' : 'Needs Review'}
-                    </div>
+                      <AlertCircle className="w-3 h-3" /> {eligibility.overallStatus}
+                    </span>
                   </div>
                 </div>
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+                  {eligibility.criteria.map((c) => (
+                    <div
+                      key={c.key}
+                      title={c.detail}
+                      className="bg-white border border-slate-200/80 rounded-xl px-3 py-2"
+                    >
+                      <div className="text-[10px] text-slate-500">{c.label}</div>
+                      <div
+                        className={`text-xs font-bold mt-0.5 ${
+                          c.status === 'Match'
+                            ? 'text-emerald-600'
+                            : c.status === 'Mismatch'
+                            ? 'text-rose-600'
+                            : 'text-amber-600'
+                        }`}
+                      >
+                        {c.summary}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                {eligibility.warnings.length > 0 && (
+                  <div className="space-y-1">
+                    {eligibility.warnings.map((warn, i) => (
+                      <div
+                        key={i}
+                        className="px-3 py-1.5 rounded-lg bg-amber-100/70 border border-amber-200 text-[11px] font-medium text-amber-900"
+                      >
+                        {warn}
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -536,26 +677,315 @@ export function CandidateProfileModal() {
               )}
             </section>
 
-            {/* F. Work Authorization & Additional Information */}
-            <section id="sec-6" className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3 scroll-mt-4">
-              <h3 className="text-sm font-bold text-slate-900">
-                F. Work Authorization & Additional Information
-              </h3>
-              <dl className="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
-                <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
-                  <dt className="text-[10px] text-slate-400">Work Authorization</dt>
-                  <dd className="font-bold text-slate-900 mt-0.5">{candidate.workAuthorization}</dd>
+            {/* F. Visa & Eligibility */}
+            <section id="sec-6" className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 scroll-mt-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                    6. Visa &amp; Eligibility (Work Authorization)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Used automatically for Candidate-Job eligibility matching across USA, Canada, India, and Other hiring regions.
+                  </p>
                 </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold ${
+                      eligVerificationStatus === 'Verified'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : eligVerificationStatus === 'Rejected'
+                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}
+                  >
+                    Verification: {eligVerificationStatus}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSaveEligibility}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Save Visa &amp; Eligibility
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Candidate Name
+                  </label>
+                  <input
+                    readOnly
+                    value={candidate.name}
+                    className="w-full px-3 py-2 border border-slate-100 rounded-xl bg-slate-50 font-semibold text-slate-700"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Current Country
+                  </label>
+                  <select
+                    value={eligCurrentCountry}
+                    onChange={(e) => setEligCurrentCountry(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                  >
+                    {COUNTRY_DROPDOWN_OPTIONS.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Current Location (City / State)
+                  </label>
+                  <input
+                    type="text"
+                    value={eligCurrentLocation}
+                    onChange={(e) => setEligCurrentLocation(e.target.value)}
+                    placeholder="e.g. Dallas, TX"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Nationality
+                  </label>
+                  <select
+                    value={eligNationality}
+                    onChange={(e) => setEligNationality(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                  >
+                    {NATIONALITY_OPTIONS.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Hiring Country
+                  </label>
+                  <select
+                    value={eligHiringCountry}
+                    onChange={(e) => handleEligHiringCountryChange(e.target.value as HiringCountry)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-medium"
+                  >
+                    {HIRING_COUNTRIES.map((hc) => (
+                      <option key={hc} value={hc}>
+                        {hc}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Visa Status
+                  </label>
+                  <select
+                    value={eligVisaStatus}
+                    onChange={(e) => setEligVisaStatus(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                  >
+                    {VISA_STATUS_OPTIONS.map((vs) => (
+                      <option key={vs} value={vs}>
+                        {vs}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Work Authorization Type (Multi-select) */}
+              <div className="space-y-2 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-[11px] font-semibold text-slate-700">
+                    Work Authorization Type ({eligHiringCountry} — Multi-select)
+                  </label>
+                  <span className="text-[11px] font-mono font-semibold text-indigo-700">
+                    {eligWorkAuthTypes.length} selected
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {WORK_AUTH_BY_COUNTRY[eligHiringCountry].map((auth) => {
+                    const active = eligWorkAuthTypes.includes(auth);
+                    return (
+                      <button
+                        key={auth}
+                        type="button"
+                        onClick={() => toggleEligWorkAuth(auth)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                          active
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {active && <Check className="w-3 h-3" />}
+                        {auth}
+                      </button>
+                    );
+                  })}
+                </div>
+                {eligHiringCountry === 'India' && (
+                  <div className="px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] leading-relaxed font-medium text-amber-900">
+                    {INDIA_OCI_NOTICE}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1 border-t border-slate-100">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Visa Expiry Date
+                  </label>
+                  <input
+                    type="date"
+                    value={eligVisaExpiry}
+                    onChange={(e) => setEligVisaExpiry(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Sponsorship Required
+                  </label>
+                  <select
+                    value={eligSponsorship}
+                    onChange={(e) => setEligSponsorship(e.target.value as 'Yes' | 'No')}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                  >
+                    <option value="No">No</option>
+                    <option value="Yes">Yes</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Transfer Required
+                  </label>
+                  <select
+                    value={eligTransfer}
+                    onChange={(e) => setEligTransfer(e.target.value as 'Yes' | 'No' | 'N/A')}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                  >
+                    <option value="N/A">N/A</option>
+                    <option value="No">No</option>
+                    <option value="Yes">Yes</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Currently Authorized to Work
+                  </label>
+                  <select
+                    value={eligCurrentlyAuth}
+                    onChange={(e) =>
+                      setEligCurrentlyAuth(
+                        e.target.value as 'Yes' | 'No' | 'Pending Verification'
+                      )
+                    }
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                  >
+                    <option value="Yes">Yes</option>
+                    <option value="No">No</option>
+                    <option value="Pending Verification">Pending Verification</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Relocation Required
+                  </label>
+                  <select
+                    value={eligRelocationReq}
+                    onChange={(e) => setEligRelocationReq(e.target.value as 'Yes' | 'No')}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                  >
+                    <option value="No">No</option>
+                    <option value="Yes">Yes</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Passport Availability
+                  </label>
+                  <select
+                    value={eligPassportAvail}
+                    onChange={(e) => setEligPassportAvail(e.target.value as 'Yes' | 'No')}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                  >
+                    <option value="Yes">Yes</option>
+                    <option value="No">No</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Verification Status
+                  </label>
+                  <select
+                    value={eligVerificationStatus}
+                    onChange={(e) =>
+                      setEligVerificationStatus(
+                        e.target.value as 'Pending' | 'Verified' | 'Rejected'
+                      )
+                    }
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white font-semibold"
+                  >
+                    <option value="Pending">Pending</option>
+                    <option value="Verified">Verified</option>
+                    <option value="Rejected">Rejected</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Work Authorization Document
+                  </label>
+                  <input
+                    ref={visaDocInputRef}
+                    type="file"
+                    accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
+                    className="hidden"
+                    onChange={handleEligDocUpload}
+                  />
+                  {eligWorkAuthDoc ? (
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 border border-emerald-200 bg-emerald-50 rounded-xl text-[11px]">
+                      <span className="truncate font-semibold text-emerald-800">
+                        {eligWorkAuthDoc.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setEligWorkAuthDoc(undefined)}
+                        className="p-0.5 text-rose-600 hover:bg-rose-50 rounded"
+                        title="Remove document"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => visaDocInputRef.current?.click()}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 text-indigo-700 text-[11px] font-semibold hover:bg-indigo-100/70"
+                    >
+                      <Upload className="w-3.5 h-3.5" /> Upload Document
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <dl className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-2 border-t border-slate-100">
                 <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
-                  <dt className="text-[10px] text-slate-400">Employment Type</dt>
-                  <dd className="font-bold text-slate-900 mt-0.5">Full-time</dd>
+                  <dt className="text-[10px] text-slate-400">Legacy Auth Label</dt>
+                  <dd className="font-bold text-slate-900 mt-0.5">{candidate.workAuthorization}</dd>
                 </div>
                 <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
                   <dt className="text-[10px] text-slate-400">Notice Period</dt>
                   <dd className="font-bold text-slate-900 mt-0.5">{candidate.availability}</dd>
                 </div>
                 <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">
-                  <dt className="text-[10px] text-slate-400">Expected Salary</dt>
+                  <dt className="text-[10px] text-slate-400">Expected Rate / Salary</dt>
                   <dd className="font-mono font-bold text-slate-900 mt-0.5">{candidate.expectedRate}</dd>
                 </div>
                 <div className="bg-slate-50 border border-slate-100 rounded-xl p-3">

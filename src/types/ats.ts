@@ -108,12 +108,14 @@ export type SalesSectionId =
   | 'cm-all-clients'
   | 'cm-add-client'
   | 'cm-contacts'
+  | 'cm-follow-ups'
   | 'cm-job-orders'
   | 'cm-submissions'
   | 'cm-interviews'
   | 'cm-offers'
   | 'cm-placements'
   | 'cm-activities'
+  | 'cm-history'
   | 'cm-documents'
   | 'cm-notes'
   | 'cm-reports';
@@ -294,6 +296,7 @@ export interface RoleAccount {
   priorities: string[];
   quickActions: RoleQuickAction[];
   salesMetrics?: SalesMetrics;
+  location?: string;
 }
 
 export interface ResumeVersion {
@@ -467,6 +470,19 @@ export interface Candidate {
   ssnLast4?: string;
   dobMmDd?: string;
   supportingDocuments?: CrmAttachment[];
+  currentCountry?: string;
+  nationality?: string;
+  hiringCountry?: 'USA' | 'Canada' | 'India' | 'Other';
+  workAuthorizationTypes?: string[];
+  visaStatus?: string;
+  visaExpiryDate?: string;
+  sponsorshipRequired?: 'Yes' | 'No';
+  transferRequired?: 'Yes' | 'No' | 'N/A';
+  currentlyAuthorizedToWork?: 'Yes' | 'No' | 'Pending Verification';
+  relocationRequired?: 'Yes' | 'No';
+  passportAvailability?: 'Yes' | 'No';
+  workAuthDocument?: CrmAttachment;
+  workAuthVerificationStatus?: 'Pending' | 'Verified' | 'Rejected';
 }
 
 export interface JobRequirement {
@@ -487,6 +503,12 @@ export interface JobRequirement {
   priority: 'High' | 'Medium' | 'Normal';
   status: 'Open' | 'Pending Approval' | 'On Hold' | 'Closed';
   visaAllowed: string[];
+  hiringCountry?: 'USA' | 'Canada' | 'India' | 'Other';
+  sponsorshipAvailable?: 'Yes' | 'No';
+  h1bTransferAccepted?: 'Yes' | 'No';
+  optAccepted?: 'Yes' | 'No';
+  cptAccepted?: 'Yes' | 'No';
+  visaRestrictions?: string;
   primarySkills: string[];
   secondarySkills: string[];
   description: string;
@@ -981,7 +1003,7 @@ export interface ClientAccount {
   registrationNumber?: string;
   companySize?: string;
   tier: 'Enterprise' | 'Mid-Market' | 'Strategic MSP';
-  status?: 'Active' | 'Onboarding' | 'Prospect' | 'On Hold' | 'Inactive' | 'Blacklisted';
+  status?: 'Active' | 'Draft' | 'Onboarding' | 'Prospect' | 'On Hold' | 'Inactive' | 'Blacklisted';
   accountPriority?: 'High' | 'Medium' | 'Low' | 'Strategic';
   relationshipType?: 'New' | 'Existing' | 'Strategic';
   clientSource?: 'LinkedIn' | 'Website' | 'Referral' | 'Email' | 'Cold Calling' | 'Other';
@@ -1002,6 +1024,7 @@ export interface ClientAccount {
   outstandingAmount?: number;
   paymentTerms: string;
   owner: string;
+  ownerId?: string;
   secondaryAccountManager?: string;
   assignedSalesManager?: string;
   assignedSalesTeamLead?: string;
@@ -1021,14 +1044,28 @@ export interface ClientAccount {
   internalNotes?: string;
   tags?: string[];
   createdBy?: string;
+  createdById?: string;
   createdAt?: string;
   nextFollowUpDate?: string;
   nextFollowUpNote?: string;
   notes?: string;
   documents?: CrmAttachment[];
   activityHistory?: CrmActivityItem[];
+  ownershipHistory?: ClientOwnershipHistoryEntry[];
   clientActivities?: ClientActivityRecord[];
   clientNotes?: ClientNoteRecord[];
+}
+
+export interface ClientOwnershipHistoryEntry {
+  id: string;
+  activity: 'Client Created' | 'Client Reassigned' | 'Client Updated' | 'Draft Saved' | 'Submitted';
+  details: string;
+  previousOwner?: string;
+  newOwner?: string;
+  assignedManager?: string;
+  assignedTeamLead?: string;
+  actor: string;
+  timestamp: string;
 }
 
 export interface ClientContact {
@@ -1090,7 +1127,7 @@ export interface ClientContact {
   nextFollowUpDate?: string;
   decisionMaker?: boolean;
   primaryContact?: boolean;
-  status?: 'Active' | 'Onboarding' | 'Prospect' | 'On Hold' | 'Inactive' | 'Archived' | 'Blacklisted';
+  status?: 'Active' | 'Draft' | 'Onboarding' | 'Prospect' | 'On Hold' | 'Inactive' | 'Archived' | 'Blacklisted';
   archived?: boolean;
   archivedAt?: string;
   createdBy?: string;
@@ -1285,8 +1322,10 @@ export interface ManagedUser {
   departmentName?: string;
   designation?: string;
   reportingManager?: string;
+  teamLead?: string;
   companyId?: string;
   companyName?: string;
+  location?: string;
   joiningDate?: string;
   exitDate?: string;
   salary?: string;

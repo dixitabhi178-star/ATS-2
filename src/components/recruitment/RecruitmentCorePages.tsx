@@ -42,7 +42,11 @@ import {
   getRecruiterSubmissionStatusLabel,
   normalizeSubmissionStatus,
 } from '../../utils/submissionWorkflow';
-import {filterJobsForRole} from '../../utils/jobAssignment';
+import {
+  filterRecruitmentCandidates,
+  filterRecruitmentJobs,
+  filterRecruitmentSubmissions,
+} from '../../utils/recruitmentAccessControl';
 
 const BOARD_LABEL: Record<string, string> = Object.fromEntries(
   JOB_BOARDS.map((b) => [b.key, b.label])
@@ -53,17 +57,17 @@ const BOARD_LABEL: Record<string, string> = Object.fromEntries(
 /* -------------------------------------------------------------------------- */
 export function MyRequirementsPage() {
   const {
-    requirements,
-    candidates,
+    requirements: allRequirements,
+    candidates: allCandidates,
     addRequirement,
     approveAndSyncRequirement,
     setActiveSection,
     launchSearchForJob,
     currentUser,
+    accessProfile,
   } = useAts();
   const isRecruiter =
-    currentUser?.id === 'recruiter' ||
-    currentUser?.role?.trim().toLowerCase() === 'recruiter';
+    accessProfile.recruitmentScope.tier === 'recruiter';
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<
     'all' | 'new' | 'in_progress' | 'submitted' | 'on_hold' | 'closed'
@@ -80,10 +84,15 @@ export function MyRequirementsPage() {
   const [payRate, setPayRate] = useState('');
   const [skills, setSkills] = useState('');
 
-  const visibleRequirements = useMemo(
-    () => filterJobsForRole(requirements, currentUser),
-    [requirements, currentUser]
+  const requirements = useMemo(
+    () => filterRecruitmentJobs(allRequirements, accessProfile.recruitmentScope),
+    [allRequirements, accessProfile.recruitmentScope]
   );
+  const candidates = useMemo(
+    () => filterRecruitmentCandidates(allCandidates, accessProfile.recruitmentScope, requirements),
+    [allCandidates, accessProfile.recruitmentScope, requirements]
+  );
+  const visibleRequirements = requirements;
 
   const totalReqs = visibleRequirements.length;
   const activeCount = visibleRequirements.filter(
@@ -413,7 +422,22 @@ export function MyRequirementsPage() {
 /*  2. MY CANDIDATES (JOB TITLE FOLDERS & SAGES DATABASE)                     */
 /* -------------------------------------------------------------------------- */
 export function MyCandidatesPage() {
-  const {candidates, openCandidateModal, updateCandidateStage, setActiveSection} = useAts();
+  const {
+    candidates: allCandidates,
+    requirements: allRequirements,
+    openCandidateModal,
+    updateCandidateStage,
+    setActiveSection,
+    accessProfile,
+  } = useAts();
+  const authorizedJobs = useMemo(
+    () => filterRecruitmentJobs(allRequirements, accessProfile.recruitmentScope),
+    [allRequirements, accessProfile.recruitmentScope]
+  );
+  const candidates = useMemo(
+    () => filterRecruitmentCandidates(allCandidates, accessProfile.recruitmentScope, authorizedJobs),
+    [allCandidates, accessProfile.recruitmentScope, authorizedJobs]
+  );
   const [search, setSearch] = useState('');
   const [viewMode, setViewMode] = useState<'folders' | 'list'>('folders');
   const [folderFilter, setFolderFilter] = useState('All');
@@ -1021,13 +1045,22 @@ const SEVEN_STAGES: SevenStageConfig[] = [
 
 export function CandidatePipelinePage() {
   const {
-    candidates,
-    requirements,
+    candidates: allCandidates,
+    requirements: allRequirements,
     updateCandidateStage,
     addSubmission,
     openCandidateModal,
     currentUser,
+    accessProfile,
   } = useAts();
+  const requirements = useMemo(
+    () => filterRecruitmentJobs(allRequirements, accessProfile.recruitmentScope),
+    [allRequirements, accessProfile.recruitmentScope]
+  );
+  const candidates = useMemo(
+    () => filterRecruitmentCandidates(allCandidates, accessProfile.recruitmentScope, requirements),
+    [allCandidates, accessProfile.recruitmentScope, requirements]
+  );
   const [view, setView] = useState<'kanban' | 'table' | 'funnel'>('kanban');
   const [search, setSearch] = useState('');
   const [titleFilter, setTitleFilter] = useState('All');
@@ -1445,18 +1478,30 @@ export function CandidatePipelinePage() {
 /* -------------------------------------------------------------------------- */
 export function SubmissionsPage() {
   const {
-    submissions,
-    candidates,
-    requirements,
+    submissions: allSubmissions,
+    candidates: allCandidates,
+    requirements: allRequirements,
     addSubmission,
     updateSubmissionStatus,
     setActiveSection,
     notify,
     currentUser,
+    accessProfile,
   } = useAts();
   const isRecruiter =
-    currentUser?.id === 'recruiter' ||
-    currentUser?.role?.trim().toLowerCase() === 'recruiter';
+    accessProfile.recruitmentScope.tier === 'recruiter';
+  const requirements = useMemo(
+    () => filterRecruitmentJobs(allRequirements, accessProfile.recruitmentScope),
+    [allRequirements, accessProfile.recruitmentScope]
+  );
+  const candidates = useMemo(
+    () => filterRecruitmentCandidates(allCandidates, accessProfile.recruitmentScope, requirements),
+    [allCandidates, accessProfile.recruitmentScope, requirements]
+  );
+  const submissions = useMemo(
+    () => filterRecruitmentSubmissions(allSubmissions, accessProfile.recruitmentScope, requirements),
+    [allSubmissions, accessProfile.recruitmentScope, requirements]
+  );
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedSubmissionId, setSelectedSubmissionId] = useState<string | null>(null);
   const [search, setSearch] = useState('');

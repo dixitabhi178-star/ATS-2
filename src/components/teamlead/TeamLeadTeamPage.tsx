@@ -14,6 +14,11 @@ import {
 import {useAts} from '../../context/AtsContext';
 import {TaskRecord, TeamMessageRecord} from '../../types/ats';
 import {EmptyState, Modal, PageHeader, StatusText, statusTone} from '../shared/UIPrimitives';
+import {
+  filterRecruitmentJobs,
+  filterRecruitmentSubmissions,
+  filterRecruitmentTasks,
+} from '../../utils/recruitmentAccessControl';
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 const inputCls =
@@ -22,17 +27,31 @@ const inputCls =
 export function TeamLeadTeamPage() {
   const {
     managedUsers,
-    requirements,
-    submissions,
-    tasks,
+    requirements: allRequirements,
+    submissions: allSubmissions,
+    tasks: allTasks,
     teamAttendance,
     teamMessages,
     currentUser,
+    accessProfile,
     updateRequirement,
     updateSubmissionStatus,
     addTask,
     addTeamMessage,
   } = useAts();
+  const scope = accessProfile.recruitmentScope;
+  const requirements = useMemo(
+    () => filterRecruitmentJobs(allRequirements, scope),
+    [allRequirements, scope]
+  );
+  const submissions = useMemo(
+    () => filterRecruitmentSubmissions(allSubmissions, scope, requirements),
+    [allSubmissions, scope, requirements]
+  );
+  const tasks = useMemo(
+    () => filterRecruitmentTasks(allTasks, scope),
+    [allTasks, scope]
+  );
 
   const [tab, setTab] = useState<'recruiters' | 'workload' | 'submissions' | 'updates'>('recruiters');
   const [taskModal, setTaskModal] = useState(false);
@@ -56,9 +75,14 @@ export function TeamLeadTeamPage() {
       managedUsers.filter(
         (u) =>
           (u.department === 'Recruitment' || (u.departmentName || '').toLowerCase().includes('recruit')) &&
-          `${u.designation || ''} ${u.role}`.toLowerCase().includes('recruiter')
+          `${u.designation || ''} ${u.role}`.toLowerCase().includes('recruiter') &&
+          (scope.tier === 'admin' ||
+            scope.isGenericDemoLead ||
+            scope.isGenericDemoManager ||
+            scope.authorizedUserNames.has(u.name.trim().toLowerCase()) ||
+            scope.authorizedUserIds.has(u.id))
       ),
-    [managedUsers]
+    [managedUsers, scope]
   );
 
   const recruiterNames = recruiters.map((r) => r.name);

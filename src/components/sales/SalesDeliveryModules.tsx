@@ -46,6 +46,16 @@ import {
   INTERVIEW_STATUSES,
   InterviewActionTab,
 } from '../../utils/interviewWorkflow';
+import {
+  filterSalesClients,
+  filterSalesDeals,
+  filterSalesInterviews,
+  filterSalesJobs,
+  filterSalesLeads,
+  filterSalesOffers,
+  filterSalesPlacements,
+  filterSalesSubmissions,
+} from '../../utils/salesAccessControl';
 
 const PAGE_SIZE = 8;
 
@@ -60,10 +70,13 @@ const SUBMISSION_STATUSES: SubmissionRecord['status'][] = COMMON_SUBMISSION_STAT
 
 export function AllSubmissionsSalesPage() {
   const {
-    submissions,
-    candidates,
-    requirements,
+    submissions: allSubmissions,
+    candidates: allCandidates,
+    requirements: allRequirements,
+    clients: allClients,
+    managedUsers,
     currentUser,
+    accessProfile,
     addSubmission,
     updateSubmission,
     deleteSubmission,
@@ -71,6 +84,23 @@ export function AllSubmissionsSalesPage() {
     openCandidateModal,
     notify,
   } = useAts();
+  const authorizedClients = useMemo(
+    () => filterSalesClients(allClients, currentUser, managedUsers),
+    [allClients, currentUser, managedUsers]
+  );
+  const requirements = useMemo(
+    () => filterSalesJobs(allRequirements, authorizedClients, accessProfile.salesScope),
+    [allRequirements, authorizedClients, accessProfile.salesScope]
+  );
+  const submissions = useMemo(
+    () => filterSalesSubmissions(allSubmissions, authorizedClients, requirements, accessProfile.salesScope),
+    [allSubmissions, authorizedClients, requirements, accessProfile.salesScope]
+  );
+  const candidates = useMemo(() => {
+    if (accessProfile.isAdmin) return allCandidates;
+    const subCandIds = new Set(submissions.map((s) => s.candidateId));
+    return allCandidates.filter((c) => subCandIds.has(c.id));
+  }, [allCandidates, submissions, accessProfile.isAdmin]);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -719,15 +749,43 @@ export function AllSubmissionsSalesPage() {
  * ===================================================================== */
 export function InterviewsSalesPage() {
   const {
-    interviews,
-    candidates,
-    requirements,
+    interviews: allInterviews,
+    candidates: allCandidates,
+    requirements: allRequirements,
+    submissions: allSubmissions,
+    clients: allClients,
+    managedUsers,
     currentUser,
+    accessProfile,
     addInterview,
     updateInterview,
     deleteInterview,
     notify,
   } = useAts();
+  const authorizedClients = useMemo(
+    () => filterSalesClients(allClients, currentUser, managedUsers),
+    [allClients, currentUser, managedUsers]
+  );
+  const requirements = useMemo(
+    () => filterSalesJobs(allRequirements, authorizedClients, accessProfile.salesScope),
+    [allRequirements, authorizedClients, accessProfile.salesScope]
+  );
+  const authorizedSubmissions = useMemo(
+    () => filterSalesSubmissions(allSubmissions, authorizedClients, requirements, accessProfile.salesScope),
+    [allSubmissions, authorizedClients, requirements, accessProfile.salesScope]
+  );
+  const interviews = useMemo(
+    () => filterSalesInterviews(allInterviews, authorizedClients, authorizedSubmissions, accessProfile.salesScope),
+    [allInterviews, authorizedClients, authorizedSubmissions, accessProfile.salesScope]
+  );
+  const candidates = useMemo(() => {
+    if (accessProfile.isAdmin) return allCandidates;
+    const subCandIds = new Set([
+      ...authorizedSubmissions.map((s) => s.candidateId),
+      ...interviews.map((i) => i.candidateId),
+    ]);
+    return allCandidates.filter((c) => subCandIds.has(c.id));
+  }, [allCandidates, authorizedSubmissions, interviews, accessProfile.isAdmin]);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -1407,15 +1465,44 @@ export function InterviewsSalesPage() {
  * ===================================================================== */
 export function OfferManagementSalesPage() {
   const {
-    offers,
-    candidates,
-    requirements,
+    offers: allOffers,
+    candidates: allCandidates,
+    requirements: allRequirements,
+    submissions: allSubmissions,
+    clients: allClients,
+    managedUsers,
+    currentUser,
+    accessProfile,
     addOffer,
     updateOffer,
     deleteOffer,
     convertOfferToPlacement,
     notify,
   } = useAts();
+  const authorizedClients = useMemo(
+    () => filterSalesClients(allClients, currentUser, managedUsers),
+    [allClients, currentUser, managedUsers]
+  );
+  const requirements = useMemo(
+    () => filterSalesJobs(allRequirements, authorizedClients, accessProfile.salesScope),
+    [allRequirements, authorizedClients, accessProfile.salesScope]
+  );
+  const authorizedSubmissions = useMemo(
+    () => filterSalesSubmissions(allSubmissions, authorizedClients, requirements, accessProfile.salesScope),
+    [allSubmissions, authorizedClients, requirements, accessProfile.salesScope]
+  );
+  const offers = useMemo(
+    () => filterSalesOffers(allOffers, authorizedClients, authorizedSubmissions, accessProfile.salesScope),
+    [allOffers, authorizedClients, authorizedSubmissions, accessProfile.salesScope]
+  );
+  const candidates = useMemo(() => {
+    if (accessProfile.isAdmin) return allCandidates;
+    const subCandIds = new Set([
+      ...authorizedSubmissions.map((s) => s.candidateId),
+      ...offers.map((o) => o.candidateId),
+    ]);
+    return allCandidates.filter((c) => subCandIds.has(c.id));
+  }, [allCandidates, authorizedSubmissions, offers, accessProfile.isAdmin]);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -1870,14 +1957,43 @@ export function OfferManagementSalesPage() {
  * ===================================================================== */
 export function AllPlacementsSalesPage() {
   const {
-    placements,
-    candidates,
+    placements: allPlacements,
+    candidates: allCandidates,
+    requirements: allRequirements,
+    submissions: allSubmissions,
+    clients: allClients,
+    managedUsers,
     currentUser,
+    accessProfile,
     addPlacement,
     updatePlacement,
     deletePlacement,
     notify,
   } = useAts();
+  const authorizedClients = useMemo(
+    () => filterSalesClients(allClients, currentUser, managedUsers),
+    [allClients, currentUser, managedUsers]
+  );
+  const authorizedJobs = useMemo(
+    () => filterSalesJobs(allRequirements, authorizedClients, accessProfile.salesScope),
+    [allRequirements, authorizedClients, accessProfile.salesScope]
+  );
+  const authorizedSubmissions = useMemo(
+    () => filterSalesSubmissions(allSubmissions, authorizedClients, authorizedJobs, accessProfile.salesScope),
+    [allSubmissions, authorizedClients, authorizedJobs, accessProfile.salesScope]
+  );
+  const placements = useMemo(
+    () => filterSalesPlacements(allPlacements, authorizedClients, authorizedSubmissions, accessProfile.salesScope),
+    [allPlacements, authorizedClients, authorizedSubmissions, accessProfile.salesScope]
+  );
+  const candidates = useMemo(() => {
+    if (accessProfile.isAdmin) return allCandidates;
+    const subCandIds = new Set([
+      ...authorizedSubmissions.map((s) => s.candidateId),
+      ...placements.map((p) => p.candidateId),
+    ]);
+    return allCandidates.filter((c) => subCandIds.has(c.id));
+  }, [allCandidates, authorizedSubmissions, placements, accessProfile.isAdmin]);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -2361,9 +2477,12 @@ const PIPELINE_STAGES: SalesDeal['stage'][] = [
 
 export function SalesPipelinePage() {
   const {
-    deals,
-    leads,
+    deals: allDeals,
+    leads: allLeads,
+    clients: allClients,
+    managedUsers,
     currentUser,
+    accessProfile,
     addDeal,
     updateDeal,
     deleteDeal,
@@ -2372,6 +2491,18 @@ export function SalesPipelinePage() {
     convertLeadToClient,
     notify,
   } = useAts();
+  const authorizedClients = useMemo(
+    () => filterSalesClients(allClients, currentUser, managedUsers),
+    [allClients, currentUser, managedUsers]
+  );
+  const deals = useMemo(
+    () => filterSalesDeals(allDeals, authorizedClients, accessProfile.salesScope),
+    [allDeals, authorizedClients, accessProfile.salesScope]
+  );
+  const leads = useMemo(
+    () => filterSalesLeads(allLeads, accessProfile.salesScope),
+    [allLeads, accessProfile.salesScope]
+  );
   const [view, setView] = useState<'kanban' | 'table'>('kanban');
   const [search, setSearch] = useState('');
   const [auditOpen, setAuditOpen] = useState(false);

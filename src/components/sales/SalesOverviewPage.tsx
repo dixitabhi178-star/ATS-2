@@ -16,6 +16,22 @@ import {SALES_ROLES} from '../../data/roles';
 import {useAts} from '../../context/AtsContext';
 import {Avatar, exportCsv} from '../shared/UIPrimitives';
 import {AuditLogModal, exportPdfPrint} from './SalesShared';
+import {
+  filterSalesClients,
+  filterSalesContacts,
+  filterSalesDeals,
+  filterSalesFollowUps,
+  filterSalesInterviews,
+  filterSalesInvoices,
+  filterSalesJobs,
+  filterSalesLeads,
+  filterSalesMeetings,
+  filterSalesOffers,
+  filterSalesPlacements,
+  filterSalesProposals,
+  filterSalesSubmissions,
+  filterSalesTasks,
+} from '../../utils/salesAccessControl';
 
 function parseMoney(str?: string): number {
   if (!str) return 0;
@@ -35,26 +51,86 @@ function formatCompactMoney(val: number): string {
 export function SalesOverviewPage() {
   const {
     currentUser,
-    leads,
-    clients,
-    contacts,
-    requirements,
-    submissions,
-    interviews,
-    offers,
-    placements,
-    deals,
-    followUps,
-    meetings,
-    proposals,
-    invoices,
-    tasks,
+    accessProfile,
+    managedUsers,
+    leads: rawLeads,
+    clients: rawClients,
+    contacts: rawContacts,
+    requirements: rawRequirements,
+    submissions: rawSubmissions,
+    interviews: rawInterviews,
+    offers: rawOffers,
+    placements: rawPlacements,
+    deals: rawDeals,
+    followUps: rawFollowUps,
+    meetings: rawMeetings,
+    proposals: rawProposals,
+    invoices: rawInvoices,
+    tasks: rawTasks,
     automationLogs,
     auditLogs,
     setActiveSection,
     toggleTask,
     addTask,
   } = useAts();
+
+  const salesScope = accessProfile.salesScope;
+  const clients = useMemo(
+    () => filterSalesClients(rawClients, currentUser, managedUsers),
+    [rawClients, currentUser, managedUsers]
+  );
+  const contacts = useMemo(
+    () => filterSalesContacts(rawContacts, clients, salesScope),
+    [rawContacts, clients, salesScope]
+  );
+  const requirements = useMemo(
+    () => filterSalesJobs(rawRequirements, clients, salesScope),
+    [rawRequirements, clients, salesScope]
+  );
+  const submissions = useMemo(
+    () => filterSalesSubmissions(rawSubmissions, clients, requirements, salesScope),
+    [rawSubmissions, clients, requirements, salesScope]
+  );
+  const interviews = useMemo(
+    () => filterSalesInterviews(rawInterviews, clients, submissions, salesScope),
+    [rawInterviews, clients, submissions, salesScope]
+  );
+  const offers = useMemo(
+    () => filterSalesOffers(rawOffers, clients, submissions, salesScope),
+    [rawOffers, clients, submissions, salesScope]
+  );
+  const placements = useMemo(
+    () => filterSalesPlacements(rawPlacements, clients, submissions, salesScope),
+    [rawPlacements, clients, submissions, salesScope]
+  );
+  const leads = useMemo(
+    () => filterSalesLeads(rawLeads, salesScope),
+    [rawLeads, salesScope]
+  );
+  const deals = useMemo(
+    () => filterSalesDeals(rawDeals, clients, salesScope),
+    [rawDeals, clients, salesScope]
+  );
+  const followUps = useMemo(
+    () => filterSalesFollowUps(rawFollowUps, clients, salesScope),
+    [rawFollowUps, clients, salesScope]
+  );
+  const meetings = useMemo(
+    () => filterSalesMeetings(rawMeetings, clients, salesScope),
+    [rawMeetings, clients, salesScope]
+  );
+  const proposals = useMemo(
+    () => filterSalesProposals(rawProposals, clients, salesScope),
+    [rawProposals, clients, salesScope]
+  );
+  const invoices = useMemo(
+    () => filterSalesInvoices(rawInvoices, clients, salesScope),
+    [rawInvoices, clients, salesScope]
+  );
+  const tasks = useMemo(
+    () => filterSalesTasks(rawTasks, salesScope),
+    [rawTasks, salesScope]
+  );
 
   const [auditOpen, setAuditOpen] = useState(false);
   const [newTaskTitle, setNewTaskTitle] = useState('');

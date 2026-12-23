@@ -28,6 +28,7 @@ import {
 } from '../../types/ats';
 import {useAts} from '../../context/AtsContext';
 import {Modal, PageHeader} from '../shared/UIPrimitives';
+import {computeTeamMemberStats} from '../../utils/teamMembers';
 
 const moneyFmt = (n: number) => `$${Math.round(n || 0).toLocaleString()}`;
 
@@ -51,12 +52,15 @@ export function SuperAdminOverviewPage() {
     setActiveSection,
   } = useAts();
 
+  const teamStats = useMemo(
+    () => computeTeamMemberStats(managedUsers),
+    [managedUsers]
+  );
+
   const totalAdmins = managedUsers.filter(
-    (u) => u.role === 'Admin' || u.role === 'Super Admin'
+    (u) => u.status === 'Active' && (u.role === 'Admin' || u.role === 'Super Admin')
   ).length;
-  const totalRecruiters = managedUsers.filter(
-    (u) => u.role === 'Recruiter' || u.role === 'Recruitment Manager' || u.role === 'Team Lead'
-  ).length;
+  const totalRecruiters = teamStats.recruitmentCount;
   const totalActiveJobs = requirements.filter((r) => r.status === 'Open').length;
   const totalRevenue = invoices
     .filter((i) => i.status === 'Paid')
@@ -81,14 +85,14 @@ export function SuperAdminOverviewPage() {
       target: 'sa-users' as const,
     },
     {
-      label: 'Total Employees',
-      value: managedUsers.length,
+      label: 'Total Team Members',
+      value: teamStats.totalCount,
       icon: Users,
       cls: 'bg-sky-50/70 border-sky-200/80 text-sky-700',
       target: 'sa-users' as const,
     },
     {
-      label: 'Total Recruiters',
+      label: 'Recruitment Members',
       value: totalRecruiters,
       icon: UserCog,
       cls: 'bg-blue-50/70 border-blue-200/80 text-blue-700',
