@@ -23,6 +23,11 @@ import {
   OfferManagementSalesPage,
   SalesPipelinePage,
 } from './SalesDeliveryModules';
+import {SalesMyTeamDashboard, SalesTeamDashboardTab} from './SalesMyTeamDashboard';
+import {
+  SalesTeamLeadMyTeamDashboard,
+  SalesTeamLeadTab,
+} from './SalesTeamLeadMyTeamDashboard';
 
 const SALES_REPORT_TYPES = [
   'Daily Sales Report',
@@ -56,6 +61,7 @@ export function SalesWorkspace({section}: {section: SalesSectionId}) {
     updateProposalStatus,
     markInvoicePaid,
     addMeeting,
+    setActiveSection,
     notify,
   } = useAts();
 
@@ -760,6 +766,56 @@ export function SalesWorkspace({section}: {section: SalesSectionId}) {
             </div>
           </div>
         </div>
+      );
+    }
+
+    if (
+      section === 'sales-team-total' ||
+      section === 'sales-team-active' ||
+      section === 'sales-team-pending' ||
+      section === 'sales-team-inactive' ||
+      section === 'sales-team-revenue' ||
+      section === 'sales-team-target' ||
+      (section === 'sales-team-performance' && currentUser?.id === 'sales-manager')
+    ) {
+      const tabMap: Record<string, SalesTeamDashboardTab> = {
+        'sales-team-total': 'total',
+        'sales-team-active': 'active',
+        'sales-team-pending': 'pending',
+        'sales-team-inactive': 'inactive',
+        'sales-team-revenue': 'revenue',
+        'sales-team-target': 'target',
+        'sales-team-performance': 'performance',
+      };
+      return <SalesMyTeamDashboard activeTab={tabMap[section] || 'total'} />;
+    }
+
+    if (
+      section === 'stl-team-overview' ||
+      section === 'stl-team-assigned' ||
+      section === 'stl-team-details' ||
+      section === 'stl-team-performance' ||
+      section === 'stl-team-activities'
+    ) {
+      const stlTabMap: Record<string, SalesTeamLeadTab> = {
+        'stl-team-overview': 'overview',
+        'stl-team-assigned': 'assigned',
+        'stl-team-details': 'details',
+        'stl-team-performance': 'performance',
+        'stl-team-activities': 'activities',
+      };
+      const stlSectionMap: Record<SalesTeamLeadTab, SalesSectionId> = {
+        overview: 'stl-team-overview',
+        assigned: 'stl-team-assigned',
+        details: 'stl-team-details',
+        performance: 'stl-team-performance',
+        activities: 'stl-team-activities',
+      };
+      return (
+        <SalesTeamLeadMyTeamDashboard
+          activeTab={stlTabMap[section] || 'overview'}
+          onSelectTab={(t) => setActiveSection(stlSectionMap[t])}
+        />
       );
     }
 

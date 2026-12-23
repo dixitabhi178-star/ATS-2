@@ -1,19 +1,23 @@
 import React, {useEffect, useState} from 'react';
 import {
   Activity,
+  ArrowLeftRight,
   ArrowRight,
   Award,
+  Ban,
   BarChart3,
   Bell,
   Bookmark,
   Briefcase,
   Building2,
   Calendar,
+  CalendarCheck,
   CalendarClock,
   CheckSquare,
   ChevronDown,
   ChevronRight,
   ClipboardCheck,
+  ClipboardList,
   Clock,
   Code2,
   Coins,
@@ -23,17 +27,24 @@ import {
   FileArchive,
   FileSignature,
   FileText,
+  Fingerprint,
   GitBranch,
   GraduationCap,
+  Handshake,
   HardDrive,
   History,
   Home,
+  KeyRound,
+  Laptop,
   Layers,
   LayoutDashboard,
   Lock,
+  LogIn,
   LogOut,
   Mail,
   Menu,
+  MessageSquare,
+  Network,
   PanelLeftClose,
   PanelLeftOpen,
   PhoneCall,
@@ -41,19 +52,24 @@ import {
   Receipt,
   RefreshCw,
   RotateCcw,
+  ScrollText,
   Search,
   Send,
+  Server,
   Settings,
   Shield,
   ShieldAlert,
   ShieldCheck,
   Sliders,
+  Target,
   Timer,
   TrendingUp,
   UserCheck,
   UserCog,
   UserPlus,
+  UserRound,
   Users,
+  UserSearch,
   UserX,
   Video,
   X,
@@ -111,18 +127,18 @@ export const ADMIN_NAV_ITEMS: NavDef[] = [
   {id: 'adm-departments', label: 'Department Management', icon: Layers},
   {id: 'adm-designations', label: 'Designation Management', icon: Award},
   {id: 'adm-roles', label: 'Role & Permission Mgmt', icon: Shield},
-  {id: 'adm-recruitment', label: 'Recruitment Management', icon: Briefcase},
+  {id: 'adm-recruitment', label: 'Recruitment Management', icon: UserSearch},
   {id: 'adm-jobs', label: 'Job Management', icon: Briefcase},
   {id: 'adm-candidates', label: 'Candidate Management', icon: UserPlus},
   {id: 'adm-interviews', label: 'Interview Management', icon: Video},
   {id: 'adm-placements', label: 'Placement Management', icon: UserCheck},
   {id: 'adm-clients', label: 'Client Management', icon: Building2},
   {id: 'adm-sales', label: 'Sales Management', icon: TrendingUp},
-  {id: 'adm-leads', label: 'Lead Management', icon: Send},
+  {id: 'adm-leads', label: 'Lead Management', icon: Target},
   {id: 'adm-finance', label: 'Finance & Revenue', icon: DollarSign},
   {id: 'adm-reports', label: 'Reports & Analytics', icon: BarChart3},
   {id: 'adm-approvals', label: 'Approval Management', icon: CheckSquare},
-  {id: 'adm-audit-logs', label: 'Audit Logs', icon: FileText},
+  {id: 'adm-audit-logs', label: 'Audit Logs', icon: ScrollText},
   {id: 'adm-sessions', label: 'Login & Session Mgmt', icon: Activity},
   {id: 'adm-notifications', label: 'Notification Management', icon: Bell},
   {id: 'adm-config', label: 'System Configuration', icon: Settings},
@@ -135,14 +151,6 @@ export const EMPLOYEE_SUBNAV: NavDef[] = [
   {id: 'adm-designations', label: 'Designations', icon: Award},
   {id: 'adm-roles', label: 'Roles & Permissions', icon: Shield},
   {id: 'adm-uam-dashboard', label: 'User Access Control', icon: UserCog},
-];
-
-export const RECRUITMENT_SUBNAV: NavDef[] = [
-  {id: 'adm-recruitment', label: 'Recruitment Overview', icon: Briefcase},
-  {id: 'adm-candidates', label: 'Candidate Management', icon: UserPlus},
-  {id: 'adm-interviews', label: 'Interview Management', icon: Video},
-  {id: 'adm-placements', label: 'Placement Management', icon: UserCheck},
-  {id: 'adm-jobs-overview', label: 'Job Management', icon: LayoutDashboard},
 ];
 
 export const JOB_MGMT_SUBNAV: NavDef[] = [
@@ -182,15 +190,6 @@ export const PLACEMENT_MGMT_SUBNAV: NavDef[] = [
   {id: 'adm-placements-schema-api', label: 'Schema & API', icon: Database},
 ];
 
-export const SALES_MGMT_SUBNAV: NavDef[] = [
-  {id: 'adm-sales', label: 'Sales Overview', icon: TrendingUp},
-  {id: 'adm-leads', label: 'Lead Management', icon: Send},
-  {id: 'adm-clients', label: 'Client Management', icon: Building2},
-  {id: 'adm-jobs-overview', label: 'Job Requirements', icon: Briefcase},
-  {id: 'adm-jobs-performance', label: 'Sales Performance', icon: BarChart3},
-  {id: 'adm-approvals', label: 'Approval Management', icon: CheckSquare},
-];
-
 export const REPORTS_SUBNAV: NavDef[] = [
   {id: 'adm-reports-employee', label: 'Employee Performance', icon: Users},
   {id: 'adm-reports-recruiter', label: 'Recruiter Performance', icon: UserCheck},
@@ -205,7 +204,7 @@ export const BACKUP_RECOVERY_SUBNAV: NavDef[] = [
   {id: 'adm-backup-overview', label: 'Overview', icon: LayoutDashboard},
   {id: 'adm-backup-manage', label: 'Backup Management', icon: Database},
   {id: 'adm-backup-schedules', label: 'Schedules', icon: CalendarClock},
-  {id: 'adm-backup-database', label: 'Database (22)', icon: Database},
+  {id: 'adm-backup-database', label: 'Database (22)', icon: Server},
   {id: 'adm-backup-files', label: 'Files & Docs', icon: FileArchive},
   {id: 'adm-backup-storage-history', label: 'Storage History', icon: HardDrive},
   {id: 'adm-backup-verification', label: 'Verification', icon: ShieldCheck},
@@ -215,7 +214,7 @@ export const BACKUP_RECOVERY_SUBNAV: NavDef[] = [
   {id: 'adm-backup-notifications', label: 'Notifications', icon: Bell},
   {id: 'adm-backup-security', label: 'Security', icon: Lock},
   {id: 'adm-backup-retention', label: 'Retention', icon: Sliders},
-  {id: 'adm-backup-audit', label: 'Audit Logs', icon: Activity},
+  {id: 'adm-backup-audit', label: 'Audit Logs', icon: ScrollText},
   {id: 'adm-backup-permissions', label: 'Access Control', icon: UserCog},
   {id: 'adm-backup-architecture', label: 'Schema & API', icon: Code2},
 ];
@@ -233,20 +232,20 @@ export const SECURITY_SETTINGS_SUBNAV: NavDef[] = [
   {id: 'adm-sec-dashboard', label: 'Security Dashboard', icon: ShieldCheck},
   {id: 'adm-sec-user-access', label: 'User Access Control', icon: Users},
   {id: 'adm-sec-roles', label: 'Role & Permission Mgmt', icon: UserCog},
-  {id: 'adm-sec-auth', label: 'Login & Authentication', icon: Lock},
-  {id: 'adm-sec-password', label: 'Password Policy', icon: Lock},
-  {id: 'adm-sec-mfa', label: 'Multi-Factor Auth (MFA)', icon: Shield},
-  {id: 'adm-sec-ip', label: 'IP Address Restrictions', icon: Shield},
-  {id: 'adm-sec-devices', label: 'Device Management', icon: Activity},
+  {id: 'adm-sec-auth', label: 'Login & Authentication', icon: LogIn},
+  {id: 'adm-sec-password', label: 'Password Policy', icon: KeyRound},
+  {id: 'adm-sec-mfa', label: 'Multi-Factor Auth (MFA)', icon: Fingerprint},
+  {id: 'adm-sec-ip', label: 'IP Address Restrictions', icon: Network},
+  {id: 'adm-sec-devices', label: 'Device Management', icon: Laptop},
   {id: 'adm-sec-sessions', label: 'Session Management', icon: Activity},
   {id: 'adm-sec-login-history', label: 'Login History', icon: History},
   {id: 'adm-sec-failed-logins', label: 'Failed Login Attempts', icon: UserX},
-  {id: 'adm-sec-lockout', label: 'Account Lockout Policy', icon: RefreshCw},
+  {id: 'adm-sec-lockout', label: 'Account Lockout Policy', icon: Ban},
   {id: 'adm-sec-data-access', label: 'Data Access Control', icon: Layers},
   {id: 'adm-sec-exports', label: 'Download & Export Controls', icon: Download},
-  {id: 'adm-sec-api', label: 'API Security', icon: GitBranch},
+  {id: 'adm-sec-api', label: 'API Security', icon: Code2},
   {id: 'adm-sec-alerts', label: 'Security Alerts', icon: Bell},
-  {id: 'adm-sec-audit', label: 'Audit Logs', icon: FileText},
+  {id: 'adm-sec-audit', label: 'Audit Logs', icon: ScrollText},
   {id: 'adm-sec-backup', label: 'Backup & Recovery', icon: Database},
   {id: 'adm-sec-config', label: 'Security Configuration', icon: Settings},
 ];
@@ -258,17 +257,69 @@ export const UAM_SUBNAV: NavDef[] = [
   {id: 'adm-uam-assign-role', label: 'Assign User Role', icon: UserCog},
   {id: 'adm-uam-dept-access', label: 'Department Access', icon: Building2},
   {id: 'adm-uam-module-perms', label: 'Module Permissions', icon: Layers},
-  {id: 'adm-uam-page-perms', label: 'Page & Action Permissions', icon: Settings},
-  {id: 'adm-uam-login-access', label: 'User Login Access', icon: Lock},
-  {id: 'adm-uam-ip', label: 'IP Address Restrictions', icon: Shield},
-  {id: 'adm-uam-devices', label: 'Device Management', icon: Activity},
+  {id: 'adm-uam-page-perms', label: 'Page & Action Permissions', icon: Sliders},
+  {id: 'adm-uam-login-access', label: 'User Login Access', icon: KeyRound},
+  {id: 'adm-uam-ip', label: 'IP Address Restrictions', icon: Network},
+  {id: 'adm-uam-devices', label: 'Device Management', icon: Laptop},
   {id: 'adm-uam-sessions', label: 'Active Sessions', icon: Activity},
   {id: 'adm-uam-requests', label: 'User Access Requests', icon: Send},
   {id: 'adm-uam-approvals', label: 'Pending Approvals', icon: CheckSquare},
-  {id: 'adm-uam-suspended', label: 'Suspended Users', icon: Lock},
+  {id: 'adm-uam-suspended', label: 'Suspended Users', icon: Ban},
   {id: 'adm-uam-inactive', label: 'Inactive Users', icon: UserX},
   {id: 'adm-uam-history', label: 'Access History', icon: History},
   {id: 'adm-uam-reports', label: 'User Access Reports', icon: BarChart3},
+];
+
+export const TEAM_LEAD_JOBS_SUBNAV: NavDef[] = [
+  {id: 'tl-jobs-team', label: 'My Team Jobs', icon: Briefcase},
+  {id: 'tl-jobs-assigned', label: 'All Assigned Jobs', icon: UserCheck},
+  {id: 'tl-jobs-unassigned', label: 'Unassigned Team Jobs', icon: Layers},
+  {id: 'tl-jobs-assign-rec', label: 'Assign Job to Recruiter', icon: UserPlus},
+  {id: 'tl-jobs-reassign', label: 'Reassign Job', icon: ArrowLeftRight},
+  {id: 'tl-jobs-workload', label: 'Recruiter Workload', icon: ClipboardList},
+  {id: 'tl-jobs-progress', label: 'Job Progress Tracking', icon: BarChart3},
+  {id: 'tl-jobs-history', label: 'Job Assignment History', icon: History},
+];
+
+export const REC_MANAGER_JOBS_SUBNAV: NavDef[] = [
+  {id: 'rm-jobs-all', label: 'All Jobs', icon: Briefcase},
+  {id: 'rm-jobs-assigned', label: 'My Assigned Jobs', icon: UserCheck},
+  {id: 'rm-jobs-unassigned', label: 'Unassigned Jobs', icon: Layers},
+  {id: 'rm-jobs-assign-tl', label: 'Assign Job to Team Lead', icon: Users},
+  {id: 'rm-jobs-assign-rec', label: 'Assign Job to Recruiter', icon: UserPlus},
+  {id: 'rm-jobs-reassign', label: 'Reassign Job', icon: ArrowLeftRight},
+  {id: 'rm-jobs-history', label: 'Job Assignment History', icon: History},
+  {id: 'rm-jobs-progress', label: 'Job Progress Tracking', icon: BarChart3},
+];
+
+export const REC_MANAGER_TEAM_SUBNAV: NavDef[] = [
+  {id: 'rm-team-overview', label: '2.1 Team Overview', icon: LayoutDashboard},
+  {id: 'rm-team-hierarchy', label: '2.2 Hierarchy', icon: GitBranch},
+  {id: 'rm-team-members', label: '2.3 Members', icon: Users},
+  {id: 'rm-team-jobs', label: '2.4 Job Assignment', icon: Briefcase},
+  {id: 'rm-team-candidates', label: '2.5 Candidates', icon: UserPlus},
+  {id: 'rm-team-tasks', label: '2.6 Team Tasks', icon: CheckSquare},
+  {id: 'rm-team-performance', label: '2.7 Performance', icon: BarChart3},
+  {id: 'rm-team-attendance', label: '2.8 Attendance', icon: Clock},
+  {id: 'rm-team-communication', label: '2.9 Communication', icon: MessageSquare},
+];
+
+export const SALES_MANAGER_TEAM_SUBNAV: NavDef[] = [
+  {id: 'sales-team-total', label: '1. Total Team Members', icon: Users},
+  {id: 'sales-team-active', label: '2. Active Team Members', icon: UserCheck},
+  {id: 'sales-team-pending', label: '3. Pending Approval', icon: Clock},
+  {id: 'sales-team-inactive', label: '4. Inactive Team Members', icon: UserX},
+  {id: 'sales-team-revenue', label: '5. Total Sales Generated', icon: DollarSign},
+  {id: 'sales-team-target', label: '6. Monthly Sales Target', icon: Target},
+  {id: 'sales-team-performance', label: '7. Team Performance', icon: TrendingUp},
+];
+
+export const SALES_TEAM_LEAD_TEAM_SUBNAV: NavDef[] = [
+  {id: 'stl-team-overview', label: 'My Team', icon: Users},
+  {id: 'stl-team-assigned', label: 'Assigned Employees', icon: UserCheck},
+  {id: 'stl-team-details', label: 'Member Details', icon: UserRound},
+  {id: 'stl-team-performance', label: 'Individual Performance', icon: TrendingUp},
+  {id: 'stl-team-activities', label: 'Daily Activities', icon: CalendarCheck},
 ];
 
 export function AppShell({children}: {children: React.ReactNode}) {
@@ -314,6 +365,26 @@ export function AppShell({children}: {children: React.ReactNode}) {
   const isReportsSectionActive =
     activeSection === 'adm-reports' ||
     REPORTS_SUBNAV.some((item) => item.id === activeSection);
+  const isTeamLeadJobsActive =
+    activeSection === 'my-requirements' ||
+    TEAM_LEAD_JOBS_SUBNAV.some((item) => item.id === activeSection);
+  const isRecManagerJobsActive =
+    activeSection === 'my-requirements' ||
+    REC_MANAGER_JOBS_SUBNAV.some((item) => item.id === activeSection);
+  const isRecManagerTeamActive =
+    activeSection === 'rm-team' ||
+    REC_MANAGER_TEAM_SUBNAV.some((item) => item.id === activeSection);
+  const isSalesManagerTeamActive = SALES_MANAGER_TEAM_SUBNAV.some(
+    (item) => item.id === activeSection
+  );
+  const isSalesTeamLeadTeamActive = SALES_TEAM_LEAD_TEAM_SUBNAV.some(
+    (item) => item.id === activeSection
+  );
+  const [tlJobsPanelOpen, setTlJobsPanelOpen] = useState(false);
+  const [rmJobsPanelOpen, setRmJobsPanelOpen] = useState(false);
+  const [rmTeamPanelOpen, setRmTeamPanelOpen] = useState(false);
+  const [salesTeamPanelOpen, setSalesTeamPanelOpen] = useState(false);
+  const [salesTeamLeadPanelOpen, setSalesTeamLeadPanelOpen] = useState(false);
 
   let interviewNextRoundCount = 0;
   let interviewRemindersCount = 0;
@@ -371,11 +442,9 @@ export function AppShell({children}: {children: React.ReactNode}) {
 
   type AdminSubPanelKey =
     | 'employees'
-    | 'recruitment'
     | 'jobs'
     | 'interviews'
     | 'placements'
-    | 'sales'
     | 'reports'
     | 'backup'
     | 'dice'
@@ -425,6 +494,8 @@ export function AppShell({children}: {children: React.ReactNode}) {
   if (!currentUser) return null;
 
   const isSales = currentUser.department === 'Sales';
+  const isSalesManager = currentUser.id === 'sales-manager';
+  const isSalesTeamLead = currentUser.id === 'sales-team-lead';
   const isSuperAdmin = currentUser.id === 'super-admin';
   const isAdmin = currentUser.id === 'admin';
   const isRecManager = currentUser.id === 'rec-manager';
@@ -452,7 +523,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
     {id: 'interview-management', label: 'Interview Management', icon: Video},
     {id: 'offered-candidates', label: 'Offered Candidates', icon: UserCheck, badge: offeredCount || undefined},
     {id: 'rejected-candidates', label: 'Rejected Candidates', icon: UserX, badge: rejectedCount || undefined},
-    {id: 'my-placements', label: 'Placements Management', icon: Building2},
+    {id: 'my-placements', label: 'Placements Management', icon: Handshake},
     {id: 'follow-ups', label: 'Follow-ups', icon: PhoneCall, badge: dueFollowUps || undefined},
     {id: 'my-tasks', label: 'Tasks & Follow-ups', icon: CheckSquare},
     {id: 'email-messages', label: 'Email & Messages', icon: Mail},
@@ -479,7 +550,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
     {id: 'interview-management', label: 'Interview Management', icon: Video},
     {id: 'offered-candidates', label: 'Offered Candidates', icon: UserCheck, badge: offeredCount || undefined},
     {id: 'rejected-candidates', label: 'Rejected Candidates', icon: UserX, badge: rejectedCount || undefined},
-    {id: 'my-placements', label: 'Placements Management', icon: Building2},
+    {id: 'my-placements', label: 'Placements Management', icon: Handshake},
     {id: 'clients', label: 'Client Management – POC', icon: Building2},
     {id: 'my-tasks', label: 'Tasks & Follow-ups', icon: CheckSquare},
     {id: 'email-messages', label: 'Email & Messages', icon: Mail},
@@ -509,7 +580,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
         {id: 'my-tasks', label: 'Tasks & Activities', icon: CheckSquare},
         {id: 'rejected-candidates', label: 'Rejected Candidates', icon: UserX, badge: rejectedCount || undefined},
         {id: 'offered-candidates', label: 'Offered Candidates', icon: UserCheck, badge: offeredCount || undefined},
-        {id: 'my-placements', label: 'Placements', icon: Building2},
+        {id: 'my-placements', label: 'Placements', icon: Handshake},
         {id: 'reports', label: 'Reports & Performance', icon: BarChart3},
         {id: 'training-learning', label: 'Training & Learning', icon: GraduationCap},
         {id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs || undefined},
@@ -526,7 +597,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
         {id: 'interview-management', label: 'Interview Management', icon: Video},
         {id: 'offered-candidates', label: 'Offered Candidates', icon: UserCheck, badge: offeredCount || undefined},
         {id: 'rejected-candidates', label: 'Rejected Candidates', icon: UserX, badge: rejectedCount || undefined},
-        {id: 'my-placements', label: 'Placements Management', icon: Building2},
+        {id: 'my-placements', label: 'Placements Management', icon: Handshake},
         {id: 'follow-ups', label: 'Follow-ups', icon: PhoneCall, badge: dueFollowUps || undefined},
         {id: 'my-tasks', label: 'Tasks', icon: CheckSquare},
         {id: 'email-messages', label: 'Email & Messages', icon: Mail},
@@ -569,6 +640,11 @@ export function AppShell({children}: {children: React.ReactNode}) {
     ...DICE_CREDIT_SUBNAV,
     ...SECURITY_SETTINGS_SUBNAV,
     ...UAM_SUBNAV,
+    ...TEAM_LEAD_JOBS_SUBNAV,
+    ...REC_MANAGER_JOBS_SUBNAV,
+    ...REC_MANAGER_TEAM_SUBNAV,
+    ...SALES_MANAGER_TEAM_SUBNAV,
+    ...SALES_TEAM_LEAD_TEAM_SUBNAV,
     ...recruitmentItems,
     ...SALES_NAV_ITEMS,
   ].forEach((n) => allLabels.set(n.id, n.label));
@@ -651,42 +727,179 @@ export function AppShell({children}: {children: React.ReactNode}) {
               : recruitmentItems
             ).map((item) => {
               const Icon = item.icon;
-              const active = activeSection === item.id;
+              const isTlJobsItem = isTeamLead && item.id === 'my-requirements';
+              const isRmJobsItem = isRecManager && item.id === 'my-requirements';
+              const isRmTeamItem = isRecManager && item.id === 'rm-team';
+              const isSalesTeamItem = isSalesManager && item.id === 'sales-team-performance';
+              const isStlTeamItem = isSalesTeamLead && item.id === 'sales-team-performance';
+              const isSubmenuItem =
+                isTlJobsItem || isRmJobsItem || isRmTeamItem || isSalesTeamItem || isStlTeamItem;
+              const subnavItems = isStlTeamItem
+                ? SALES_TEAM_LEAD_TEAM_SUBNAV
+                : isSalesTeamItem
+                ? SALES_MANAGER_TEAM_SUBNAV
+                : isRmTeamItem
+                ? REC_MANAGER_TEAM_SUBNAV
+                : isRmJobsItem
+                ? REC_MANAGER_JOBS_SUBNAV
+                : TEAM_LEAD_JOBS_SUBNAV;
+              const subnavDefaultSection: AnySectionId = isStlTeamItem
+                ? 'stl-team-overview'
+                : isSalesTeamItem
+                ? 'sales-team-total'
+                : isRmTeamItem
+                ? 'rm-team-overview'
+                : isRmJobsItem
+                ? 'rm-jobs-all'
+                : 'tl-jobs-team';
+              const subnavFallbackId: AnySectionId = isStlTeamItem
+                ? 'stl-team-overview'
+                : isSalesTeamItem
+                ? 'sales-team-total'
+                : isRmTeamItem
+                ? 'rm-team'
+                : 'my-requirements';
+              const subPanelOpen = isStlTeamItem
+                ? salesTeamLeadPanelOpen
+                : isSalesTeamItem
+                ? salesTeamPanelOpen
+                : isRmTeamItem
+                ? rmTeamPanelOpen
+                : isRmJobsItem
+                ? rmJobsPanelOpen
+                : tlJobsPanelOpen;
+              const subSectionActive = isStlTeamItem
+                ? isSalesTeamLeadTeamActive
+                : isSalesTeamItem
+                ? isSalesManagerTeamActive
+                : isRmTeamItem
+                ? isRecManagerTeamActive
+                : isRmJobsItem
+                ? isRecManagerJobsActive
+                : isTeamLeadJobsActive;
+              const active = isSubmenuItem
+                ? subSectionActive || subPanelOpen
+                : activeSection === item.id;
+              const displayLabel =
+                isSalesTeamItem || isStlTeamItem ? 'My Team Dashboard' : item.label;
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleNav(item.id)}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] transition-colors whitespace-nowrap ${
-                    active
-                      ? isSales
-                        ? 'bg-teal-500/15 text-teal-200 font-semibold'
-                        : 'bg-blue-500/15 text-blue-200 font-semibold'
-                      : 'text-slate-300/85 hover:bg-slate-800/80 hover:text-white font-medium'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        active
-                          ? isSales
-                            ? 'text-teal-400'
-                            : 'text-blue-400'
-                          : 'text-slate-400'
-                      }`}
-                    />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {typeof item.badge === 'number' && item.badge > 0 && (
-                    <span
-                      className={`text-[11px] font-mono tabular-nums ${
-                        active ? 'text-white' : 'text-slate-400'
-                      }`}
-                    >
-                      {item.badge}
+                <div key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isSubmenuItem) {
+                        if (isStlTeamItem) {
+                          if (salesTeamLeadPanelOpen && isSalesTeamLeadTeamActive) {
+                            setSalesTeamLeadPanelOpen(false);
+                          } else {
+                            setSalesTeamLeadPanelOpen(true);
+                            setActiveSection('stl-team-overview');
+                          }
+                        } else if (isSalesTeamItem) {
+                          if (salesTeamPanelOpen && isSalesManagerTeamActive) {
+                            setSalesTeamPanelOpen(false);
+                          } else {
+                            setSalesTeamPanelOpen(true);
+                            setActiveSection('sales-team-total');
+                          }
+                        } else if (isRmTeamItem) {
+                          if (rmTeamPanelOpen && isRecManagerTeamActive) {
+                            setRmTeamPanelOpen(false);
+                          } else {
+                            setRmTeamPanelOpen(true);
+                            setRmJobsPanelOpen(false);
+                            setActiveSection('rm-team-overview');
+                          }
+                        } else if (isRmJobsItem) {
+                          if (rmJobsPanelOpen && isRecManagerJobsActive) {
+                            setRmJobsPanelOpen(false);
+                          } else {
+                            setRmJobsPanelOpen(true);
+                            setRmTeamPanelOpen(false);
+                            setActiveSection('rm-jobs-all');
+                          }
+                        } else {
+                          if (tlJobsPanelOpen && isTeamLeadJobsActive) {
+                            setTlJobsPanelOpen(false);
+                          } else {
+                            setTlJobsPanelOpen(true);
+                            setActiveSection('tl-jobs-team');
+                          }
+                        }
+                        return;
+                      }
+                      if (isTeamLead) setTlJobsPanelOpen(false);
+                      if (isRecManager) {
+                        setRmJobsPanelOpen(false);
+                        setRmTeamPanelOpen(false);
+                      }
+                      if (isSalesManager) setSalesTeamPanelOpen(false);
+                      if (isSalesTeamLead) setSalesTeamLeadPanelOpen(false);
+                      handleNav(item.id);
+                    }}
+                    aria-expanded={isSubmenuItem ? subPanelOpen : undefined}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] transition-colors whitespace-nowrap ${
+                      active
+                        ? isSales
+                          ? 'bg-teal-500/15 text-teal-200 font-semibold'
+                          : 'bg-blue-500/15 text-blue-200 font-semibold'
+                        : 'text-slate-300/85 hover:bg-slate-800/80 hover:text-white font-medium'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          active
+                            ? isSales
+                              ? 'text-teal-400'
+                              : 'text-blue-400'
+                            : 'text-slate-400'
+                        }`}
+                      />
+                      <span className="truncate">{displayLabel}</span>
                     </span>
+                    {typeof item.badge === 'number' && item.badge > 0 ? (
+                      <span
+                        className={`text-[11px] font-mono tabular-nums ${
+                          active ? 'text-white' : 'text-slate-400'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    ) : isSubmenuItem ? (
+                      subPanelOpen ? (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                      )
+                    ) : null}
+                  </button>
+                  {isSubmenuItem && subPanelOpen && (
+                    <div className="lg:hidden mt-0.5 ml-4 pl-3 border-l border-slate-700/70 space-y-0.5">
+                      {subnavItems.map((sub) => {
+                        const subActive =
+                          activeSection === sub.id ||
+                          (sub.id === subnavDefaultSection && activeSection === subnavFallbackId);
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => handleNav(sub.id)}
+                            className={`w-full text-left flex items-center gap-2 px-2.5 py-1.5 rounded-md text-[12px] transition-colors whitespace-nowrap ${
+                              subActive
+                                ? isSales
+                                  ? 'bg-teal-500/20 text-teal-100 font-semibold'
+                                  : 'bg-blue-500/20 text-blue-100 font-semibold'
+                                : 'text-slate-400 hover:text-white hover:bg-slate-800/70 font-medium'
+                            }`}
+                          >
+                            <span className="truncate">{sub.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
-                </button>
+                </div>
               );
             })}
             {isAdmin && (
@@ -1053,22 +1266,16 @@ export function AppShell({children}: {children: React.ReactNode}) {
           (item) =>
             item.id !== 'adm-departments' &&
             item.id !== 'adm-designations' &&
-            item.id !== 'adm-roles' &&
-            item.id !== 'adm-jobs' &&
-            item.id !== 'adm-candidates' &&
-            item.id !== 'adm-interviews' &&
-            item.id !== 'adm-placements'
+            item.id !== 'adm-roles'
         ).map((item) => {
           const Icon = item.icon;
           const modulePanelMap: Partial<
             Record<AnySectionId, {key: AdminSubPanelKey; defaultSection: AnySectionId}>
           > = {
             'adm-employees': {key: 'employees', defaultSection: 'adm-employees'},
-            'adm-recruitment': {key: 'recruitment', defaultSection: 'adm-recruitment'},
             'adm-jobs': {key: 'jobs', defaultSection: 'adm-jobs-overview'},
             'adm-interviews': {key: 'interviews', defaultSection: 'adm-interviews-overview'},
             'adm-placements': {key: 'placements', defaultSection: 'adm-placements-overview'},
-            'adm-sales': {key: 'sales', defaultSection: 'adm-sales'},
             'adm-reports': {key: 'reports', defaultSection: 'adm-reports-employee'},
             'adm-backup': {key: 'backup', defaultSection: 'adm-backup-overview'},
           };
@@ -1086,11 +1293,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
               : item.id === 'adm-reports'
               ? isReportsSectionActive
               : item.id === 'adm-recruitment'
-              ? activeSection === 'adm-recruitment' ||
-                activeSection === 'adm-candidates' ||
-                isJobSectionActive ||
-                isInterviewSectionActive ||
-                isPlacementSectionActive
+              ? activeSection === 'adm-recruitment'
               : item.id === 'adm-employees'
               ? activeSection === 'adm-employees' ||
                 activeSection === 'adm-departments' ||
@@ -1233,11 +1436,6 @@ export function AppShell({children}: {children: React.ReactNode}) {
       subtitle: 'Directory, org structure & roles',
       items: EMPLOYEE_SUBNAV,
     },
-    recruitment: {
-      title: 'Recruitment Management',
-      subtitle: 'Pipeline, interviews & placements',
-      items: RECRUITMENT_SUBNAV,
-    },
     jobs: {
       title: 'Job Management',
       subtitle: 'Requirements, approvals & tracking',
@@ -1264,11 +1462,6 @@ export function AppShell({children}: {children: React.ReactNode}) {
           ? {...item, badge: placementPendingOffersCount}
           : item
       ),
-    },
-    sales: {
-      title: 'Sales Management',
-      subtitle: 'Leads, clients & performance',
-      items: SALES_MGMT_SUBNAV,
     },
     reports: {
       title: 'Reports & Analytics',
@@ -1338,26 +1531,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
             <button
               key={`${adminSubPanel}-${sub.id}`}
               type="button"
-              onClick={() => {
-                if (adminSubPanel === 'recruitment' || adminSubPanel === 'sales') {
-                  if (sub.id === 'adm-jobs-overview') {
-                    setAdminSubPanel('jobs');
-                    handleNav('adm-jobs-overview');
-                    return;
-                  }
-                  if (sub.id === 'adm-interviews') {
-                    setAdminSubPanel('interviews');
-                    handleNav('adm-interviews-overview');
-                    return;
-                  }
-                  if (sub.id === 'adm-placements') {
-                    setAdminSubPanel('placements');
-                    handleNav('adm-placements-overview');
-                    return;
-                  }
-                }
-                handleNav(sub.id);
-              }}
+              onClick={() => handleNav(sub.id)}
               className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] transition-colors whitespace-nowrap ${
                 subActive
                   ? 'bg-blue-50 text-blue-700 font-semibold'
@@ -1392,6 +1566,116 @@ export function AppShell({children}: {children: React.ReactNode}) {
     </div>
   ) : null;
 
+  const activeJobsSubPanel =
+    isTeamLead && tlJobsPanelOpen
+      ? {
+          title: 'My Jobs',
+          subtitle: 'Team jobs & assignments',
+          items: TEAM_LEAD_JOBS_SUBNAV,
+          defaultId: 'tl-jobs-team' as AnySectionId,
+          fallbackId: 'my-requirements' as AnySectionId,
+          close: () => setTlJobsPanelOpen(false),
+        }
+      : isRecManager && rmTeamPanelOpen
+      ? {
+          title: 'My Team',
+          subtitle: 'Overview, hierarchy & operations',
+          items: REC_MANAGER_TEAM_SUBNAV,
+          defaultId: 'rm-team-overview' as AnySectionId,
+          fallbackId: 'rm-team' as AnySectionId,
+          close: () => setRmTeamPanelOpen(false),
+        }
+      : isRecManager && rmJobsPanelOpen
+      ? {
+          title: 'My Jobs',
+          subtitle: 'Job assignments & tracking',
+          items: REC_MANAGER_JOBS_SUBNAV,
+          defaultId: 'rm-jobs-all' as AnySectionId,
+          fallbackId: 'my-requirements' as AnySectionId,
+          close: () => setRmJobsPanelOpen(false),
+        }
+      : isSalesManager && salesTeamPanelOpen
+      ? {
+          title: 'My Team Dashboard',
+          subtitle: 'Members, approvals & targets',
+          items: SALES_MANAGER_TEAM_SUBNAV,
+          defaultId: 'sales-team-total' as AnySectionId,
+          fallbackId: 'sales-team-total' as AnySectionId,
+          close: () => setSalesTeamPanelOpen(false),
+        }
+      : isSalesTeamLead && salesTeamLeadPanelOpen
+      ? {
+          title: 'My Team Dashboard',
+          subtitle: 'Assigned team & daily activities',
+          items: SALES_TEAM_LEAD_TEAM_SUBNAV,
+          defaultId: 'stl-team-overview' as AnySectionId,
+          fallbackId: 'stl-team-overview' as AnySectionId,
+          close: () => setSalesTeamLeadPanelOpen(false),
+        }
+      : null;
+
+  const RoleJobsSubmenuPanel = activeJobsSubPanel ? (
+    <div className="flex flex-col h-full w-[240px] bg-white border-r border-slate-200 shrink-0">
+      <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0">
+          <div className="text-[13px] font-bold text-slate-900 font-display truncate">
+            {activeJobsSubPanel.title}
+          </div>
+          <div className="text-[11px] text-slate-500 truncate">
+            {activeJobsSubPanel.subtitle}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={activeJobsSubPanel.close}
+          title="Close submenu"
+          aria-label="Close submenu"
+          className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <nav
+        className="flex-1 overflow-y-auto sidebar-scroll px-3 py-4 space-y-1"
+        aria-label={`${activeJobsSubPanel.title} Submenu`}
+      >
+        {activeJobsSubPanel.items.map((sub) => {
+          const Icon = sub.icon;
+          const subActive =
+            activeSection === sub.id ||
+            (sub.id === activeJobsSubPanel.defaultId &&
+              activeSection === activeJobsSubPanel.fallbackId);
+          return (
+            <button
+              key={sub.id}
+              type="button"
+              onClick={() => handleNav(sub.id)}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] transition-colors whitespace-nowrap ${
+                subActive
+                  ? isSales
+                    ? 'bg-teal-50 text-teal-700 font-semibold'
+                    : 'bg-blue-50 text-blue-700 font-semibold'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
+              }`}
+            >
+              <Icon
+                className={`w-4 h-4 shrink-0 ${
+                  subActive
+                    ? isSales
+                      ? 'text-teal-600'
+                      : 'text-blue-600'
+                    : 'text-slate-400'
+                }`}
+              />
+              <span className="truncate">{sub.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  ) : null;
+
   return (
     <div className="min-h-screen flex bg-[#F6F8FB]">
       {/* Desktop Navigation: Main rail always visible; second column opens on demand per module */}
@@ -1402,7 +1686,10 @@ export function AppShell({children}: {children: React.ReactNode}) {
             {AdminSubmenuPanel}
           </>
         ) : (
-          SidebarContent
+          <>
+            {SidebarContent}
+            {RoleJobsSubmenuPanel}
+          </>
         )}
       </aside>
 

@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   ArrowLeftRight,
   BarChart3,
@@ -62,9 +62,13 @@ type TeamLeadTab =
 export function MyJobsAssignmentHub({
   mode,
   onOpenLegacyList,
+  initialTab,
+  hideTabBar = false,
 }: {
   mode: 'manager' | 'team-lead';
   onOpenLegacyList?: () => void;
+  initialTab?: string;
+  hideTabBar?: boolean;
 }) {
   const {
     requirements,
@@ -88,7 +92,11 @@ export function MyJobsAssignmentHub({
     return matched || ROSTER_TEAM_LEADS[0]; // Default demo TL = Rahul Sharma (TL001)
   }, [currentUser]);
 
-  const [tab, setTab] = useState<string>(isManager ? 'all' : 'team-jobs');
+  const [tab, setTab] = useState<string>(initialTab || (isManager ? 'all' : 'team-jobs'));
+
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
   const [selectedJobId, setSelectedJobId] = useState<string>(requirements[0]?.id || '');
   const [assignModalOpen, setAssignModalOpen] = useState(false);
 
@@ -552,27 +560,29 @@ export function MyJobsAssignmentHub({
         }
       />
 
-      <div className="bg-white border border-slate-200 rounded-xl p-1.5 overflow-x-auto">
-        <div className="flex items-center gap-1 min-w-max">
-          {activeTabs.map((t) => {
-            const Icon = t.icon;
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors ${
-                  active ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {t.label}
-              </button>
-            );
-          })}
+      {!hideTabBar && (
+        <div className="bg-white border border-slate-200 rounded-xl p-1.5 overflow-x-auto">
+          <div className="flex items-center gap-1 min-w-max">
+            {activeTabs.map((t) => {
+              const Icon = t.icon;
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                    active ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
       {(tab === 'all' || tab === 'team-jobs') &&
         renderJobTable(visibleJobs, isManager ? 'All Jobs' : 'My Team Jobs')}

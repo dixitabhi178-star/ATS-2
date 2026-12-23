@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   BarChart3,
   Briefcase,
@@ -56,7 +56,13 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 const inputCls =
   'w-full px-3 py-2 text-sm bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500';
 
-export function MyTeamWorkspace() {
+export function MyTeamWorkspace({
+  initialTab,
+  hideTabBar = false,
+}: {
+  initialTab?: TeamTabId;
+  hideTabBar?: boolean;
+}) {
   const {
     managedUsers,
     requirements,
@@ -80,7 +86,11 @@ export function MyTeamWorkspace() {
     updateAttendanceStatus,
   } = useAts();
 
-  const [tab, setTab] = useState<TeamTabId>('overview');
+  const [tab, setTab] = useState<TeamTabId>(initialTab || 'overview');
+
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [msgModalOpen, setMsgModalOpen] = useState(false);
@@ -224,28 +234,29 @@ export function MyTeamWorkspace() {
         }
       />
 
-      {/* Horizontal Sub-Module Navigation */}
-      <div className="flex gap-1.5 overflow-x-auto pb-1">
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors ${
-                active
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      {!hideTabBar && (
+        <div className="flex gap-1.5 overflow-x-auto pb-1">
+          {TABS.map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors ${
+                  active
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* 2.1 Team Overview */}
       {tab === 'overview' && (

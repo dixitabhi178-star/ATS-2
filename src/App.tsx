@@ -365,6 +365,44 @@ function WorkspaceRouter() {
           <RoleDashboardView user={currentUser} />
         );
       case 'my-requirements':
+      case 'tl-jobs-team':
+      case 'tl-jobs-assigned':
+      case 'tl-jobs-unassigned':
+      case 'tl-jobs-assign-rec':
+      case 'tl-jobs-reassign':
+      case 'tl-jobs-workload':
+      case 'tl-jobs-progress':
+      case 'tl-jobs-history':
+      case 'rm-jobs-all':
+      case 'rm-jobs-assigned':
+      case 'rm-jobs-unassigned':
+      case 'rm-jobs-assign-tl':
+      case 'rm-jobs-assign-rec':
+      case 'rm-jobs-reassign':
+      case 'rm-jobs-history':
+      case 'rm-jobs-progress': {
+        const tlJobTabMap: Record<string, string> = {
+          'my-requirements': 'team-jobs',
+          'tl-jobs-team': 'team-jobs',
+          'tl-jobs-assigned': 'assigned',
+          'tl-jobs-unassigned': 'unassigned',
+          'tl-jobs-assign-rec': 'assign-rec',
+          'tl-jobs-reassign': 'reassign',
+          'tl-jobs-workload': 'workload',
+          'tl-jobs-progress': 'progress',
+          'tl-jobs-history': 'history',
+        };
+        const rmJobTabMap: Record<string, string> = {
+          'my-requirements': 'all',
+          'rm-jobs-all': 'all',
+          'rm-jobs-assigned': 'assigned',
+          'rm-jobs-unassigned': 'unassigned',
+          'rm-jobs-assign-tl': 'assign-tl',
+          'rm-jobs-assign-rec': 'assign-rec',
+          'rm-jobs-reassign': 'reassign',
+          'rm-jobs-history': 'history',
+          'rm-jobs-progress': 'progress',
+        };
         if (showLegacyJobs) {
           return (
             <div className="space-y-4">
@@ -388,6 +426,8 @@ function WorkspaceRouter() {
           return (
             <MyJobsAssignmentHub
               mode="team-lead"
+              initialTab={tlJobTabMap[activeSection] || 'team-jobs'}
+              hideTabBar={true}
               onOpenLegacyList={() => setShowLegacyJobs(true)}
             />
           );
@@ -400,11 +440,14 @@ function WorkspaceRouter() {
           return (
             <MyJobsAssignmentHub
               mode="manager"
+              initialTab={currentUser.id === 'rec-manager' ? rmJobTabMap[activeSection] || 'all' : undefined}
+              hideTabBar={currentUser.id === 'rec-manager'}
               onOpenLegacyList={() => setShowLegacyJobs(true)}
             />
           );
         }
         return <MyRequirementsPage />;
+      }
       case 'my-candidates':
         return <MyCandidatesPage />;
       case 'dice-search':
@@ -452,7 +495,45 @@ function WorkspaceRouter() {
       case 'clients':
         return <ClientPocWorkspace />;
       case 'rm-team':
-        return <MyTeamWorkspace />;
+      case 'rm-team-overview':
+      case 'rm-team-hierarchy':
+      case 'rm-team-members':
+      case 'rm-team-jobs':
+      case 'rm-team-candidates':
+      case 'rm-team-tasks':
+      case 'rm-team-performance':
+      case 'rm-team-attendance':
+      case 'rm-team-communication': {
+        const rmTeamTabMap: Record<
+          string,
+          | 'overview'
+          | 'hierarchy'
+          | 'members'
+          | 'jobs'
+          | 'candidates'
+          | 'tasks'
+          | 'performance'
+          | 'attendance'
+          | 'communication'
+        > = {
+          'rm-team': 'overview',
+          'rm-team-overview': 'overview',
+          'rm-team-hierarchy': 'hierarchy',
+          'rm-team-members': 'members',
+          'rm-team-jobs': 'jobs',
+          'rm-team-candidates': 'candidates',
+          'rm-team-tasks': 'tasks',
+          'rm-team-performance': 'performance',
+          'rm-team-attendance': 'attendance',
+          'rm-team-communication': 'communication',
+        };
+        return (
+          <MyTeamWorkspace
+            initialTab={rmTeamTabMap[activeSection] || 'overview'}
+            hideTabBar={true}
+          />
+        );
+      }
       case 'rm-job-boards':
         return <JobBoardSourcesPage />;
       case 'rm-saved-history':
