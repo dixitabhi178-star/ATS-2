@@ -24,6 +24,8 @@ import {
 } from '../../data/adminDefaults';
 import {useAts} from '../../context/AtsContext';
 import {exportCsv, Modal, PageHeader} from '../shared/UIPrimitives';
+import {BackupTabId} from '../../types/backupRecovery';
+import {BackupRecoveryHub} from './BackupRecoveryHub';
 
 const inputCls =
   'w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500';
@@ -583,91 +585,12 @@ export function AdminSystemConfigPage() {
 /* =====================================================================
  * 8. BACKUP & RECOVERY
  * ===================================================================== */
-export function AdminBackupPage() {
-  const {backups, createBackupSnapshot, restoreBackupSnapshot, notify} = useAts();
-  const [label, setLabel] = useState('');
-  const [restoreMsg, setRestoreMsg] = useState('');
-
-  const handleDownloadSnapshot = () => {
-    const json = createBackupSnapshot(label);
-    const blob = new Blob([json], {type: 'application/json'});
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `sages-ats-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setLabel('');
-  };
-
-  const handleRestoreFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = restoreBackupSnapshot(String(reader.result || ''));
-      if (res.ok) setRestoreMsg(`Restored successfully from ${file.name}.`);
-      else {
-        setRestoreMsg(res.error || 'Failed to restore backup.');
-        notify(res.error || 'Restore failed', 'warning');
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  };
-
-  return (
-    <div className="space-y-5">
-      <PageHeader
-        meta="Admin · Disaster Recovery"
-        title="Backup & Recovery"
-        subtitle="Create JSON workspace snapshots, download backups, and restore system state when required."
-      />
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3 text-xs">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2"><Database className="w-4 h-4 text-indigo-600" /> Create Backup Snapshot</h3>
-          <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Optional snapshot label (e.g. Pre-Q1 Review)" className={inputCls} />
-          <button type="button" onClick={handleDownloadSnapshot} className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700">
-            <Download className="w-3.5 h-3.5" /> Create &amp; Download JSON Backup
-          </button>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3 text-xs">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2"><Upload className="w-4 h-4 text-emerald-600" /> Restore from Backup</h3>
-          <p className="text-slate-500">Upload a previously downloaded SAGES ATS JSON backup file to restore records.</p>
-          <label className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 text-white font-semibold rounded-xl hover:bg-emerald-700 cursor-pointer">
-            <Upload className="w-3.5 h-3.5" /> Upload Backup JSON
-            <input type="file" accept=".json,application/json" onChange={handleRestoreFile} className="hidden" />
-          </label>
-          {restoreMsg && <p className="text-[11px] font-medium text-indigo-700">{restoreMsg}</p>}
-        </div>
-      </div>
-
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-100 text-xs font-bold text-slate-800">Backup History ({backups.length})</div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
-              <tr><th className="py-3 px-5">Label</th><th className="py-3 px-4">Size</th><th className="py-3 px-4">Created By</th><th className="py-3 px-5">Created At</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {backups.length === 0 ? (
-                <tr><td colSpan={4} className="py-10 text-center text-slate-400">No backup snapshots created yet.</td></tr>
-              ) : (
-                backups.map((b) => (
-                  <tr key={b.id}>
-                    <td className="py-3 px-5 font-semibold text-slate-900">{b.label}</td>
-                    <td className="py-3 px-4 font-mono">{b.sizeKb} KB</td>
-                    <td className="py-3 px-4">{b.createdBy}</td>
-                    <td className="py-3 px-5 text-slate-500 tabular-nums">{b.createdAt}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
+export function AdminBackupPage({
+  initialTab = 'overview',
+  hideTabBar = false,
+}: {
+  initialTab?: BackupTabId;
+  hideTabBar?: boolean;
+} = {}) {
+  return <BackupRecoveryHub initialTab={initialTab} hideTabBar={hideTabBar} />;
 }

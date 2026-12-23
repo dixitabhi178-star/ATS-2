@@ -138,13 +138,66 @@ function WorkspaceRouter() {
       case 'adm-recruitment':
         return <AdminRecruitmentPage />;
       case 'adm-jobs':
-        return <AdminJobsPage />;
+      case 'adm-jobs-overview':
+        return <AdminJobsPage initialTab="overview" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-jobs-all':
+        return <AdminJobsPage initialTab="all-jobs" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-jobs-sales-tracking':
+        return <AdminJobsPage initialTab="sales-tracking" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-jobs-approvals':
+        return <AdminJobsPage initialTab="approvals" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-jobs-assignments':
+        return <AdminJobsPage initialTab="assignments" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-jobs-statuses':
+        return <AdminJobsPage initialTab="statuses" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-jobs-performance':
+        return <AdminJobsPage initialTab="performance" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-jobs-notifications':
+        return <AdminJobsPage initialTab="notifications" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-jobs-schema-api':
+        return <AdminJobsPage initialTab="schema-api" hideTabBar={currentUser.id === 'admin'} />;
       case 'adm-candidates':
         return <AdminCandidatesPage />;
       case 'adm-interviews':
-        return <AdminInterviewsPage />;
+      case 'adm-interviews-overview':
+        return <AdminInterviewsPage initialTab="overview" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-interviews-candidates':
+        return <AdminInterviewsPage initialTab="candidates" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-interviews-rounds':
+        return <AdminInterviewsPage initialTab="rounds" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-interviews-next-round':
+        return <AdminInterviewsPage initialTab="next-round" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-interviews-calendar':
+        return <AdminInterviewsPage initialTab="calendar" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-interviews-reports':
+        return <AdminInterviewsPage initialTab="reports" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-interviews-reminders':
+        return <AdminInterviewsPage initialTab="reminders" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-interviews-activity':
+        return <AdminInterviewsPage initialTab="activity" hideTabBar={currentUser.id === 'admin'} />;
       case 'adm-placements':
-        return <AdminPlacementsPage />;
+      case 'adm-placements-overview':
+        return <AdminPlacementsPage initialTab="overview" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-placements-selected':
+        return <AdminPlacementsPage initialTab="selected" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-placements-all':
+        return <AdminPlacementsPage initialTab="all" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-placements-offers':
+        return <AdminPlacementsPage initialTab="offers" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-placements-joining':
+        return <AdminPlacementsPage initialTab="joining" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-placements-revenue':
+        return <AdminPlacementsPage initialTab="revenue" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-placements-replacements':
+        return <AdminPlacementsPage initialTab="replacements" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-placements-documents':
+        return <AdminPlacementsPage initialTab="documents" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-placements-reports':
+        return <AdminPlacementsPage initialTab="reports" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-placements-alerts':
+        return <AdminPlacementsPage initialTab="alerts" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-placements-schema-api':
+        return <AdminPlacementsPage initialTab="schema-api" hideTabBar={currentUser.id === 'admin'} />;
       case 'adm-clients':
         return <AdminClientsPage />;
       case 'adm-sales':
@@ -154,7 +207,20 @@ function WorkspaceRouter() {
       case 'adm-finance':
         return <AdminFinancePage />;
       case 'adm-reports':
-        return <AdminReportsPage />;
+      case 'adm-reports-employee':
+        return <AdminReportsPage initialTab="Employee Performance" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-reports-recruiter':
+        return <AdminReportsPage initialTab="Recruiter Performance" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-reports-team':
+        return <AdminReportsPage initialTab="Team Performance" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-reports-recruitment':
+        return <AdminReportsPage initialTab="Recruitment Reports" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-reports-sales':
+        return <AdminReportsPage initialTab="Sales Reports" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-reports-client':
+        return <AdminReportsPage initialTab="Client Reports" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-reports-placement':
+        return <AdminReportsPage initialTab="Placement Reports" hideTabBar={currentUser.id === 'admin'} />;
       case 'adm-approvals':
         return <AdminApprovalsPage />;
       case 'adm-security':
@@ -240,7 +306,38 @@ function WorkspaceRouter() {
       case 'adm-config':
         return <AdminSystemConfigPage />;
       case 'adm-backup':
-        return <AdminBackupPage />;
+      case 'adm-backup-overview':
+        return <AdminBackupPage initialTab="overview" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-manage':
+        return <AdminBackupPage initialTab="backups" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-schedules':
+        return <AdminBackupPage initialTab="schedules" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-database':
+        return <AdminBackupPage initialTab="database" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-files':
+        return <AdminBackupPage initialTab="files" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-storage-history':
+        return <AdminBackupPage initialTab="storage-history" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-verification':
+        return <AdminBackupPage initialTab="verification" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-recovery':
+        return <AdminBackupPage initialTab="recovery" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-pitr':
+        return <AdminBackupPage initialTab="pitr" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-dr':
+        return <AdminBackupPage initialTab="disaster-recovery" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-notifications':
+        return <AdminBackupPage initialTab="notifications" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-security':
+        return <AdminBackupPage initialTab="security" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-retention':
+        return <AdminBackupPage initialTab="retention" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-audit':
+        return <AdminBackupPage initialTab="audit" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-permissions':
+        return <AdminBackupPage initialTab="permissions" hideTabBar={currentUser.id === 'admin'} />;
+      case 'adm-backup-architecture':
+        return <AdminBackupPage initialTab="architecture" hideTabBar={currentUser.id === 'admin'} />;
       case 'adm-dice-credits':
         return <DiceCreditManagementPage initialTab="overview" />;
       case 'adm-dice-assign':

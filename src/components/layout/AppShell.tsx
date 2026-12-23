@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {
   Activity,
+  ArrowRight,
   Award,
   BarChart3,
   Bell,
@@ -8,18 +9,23 @@ import {
   Briefcase,
   Building2,
   Calendar,
+  CalendarClock,
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  ClipboardCheck,
   Clock,
+  Code2,
   Coins,
   Database,
   DollarSign,
   Download,
+  FileArchive,
   FileSignature,
   FileText,
   GitBranch,
   GraduationCap,
+  HardDrive,
   History,
   Home,
   Layers,
@@ -28,15 +34,21 @@ import {
   LogOut,
   Mail,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   PhoneCall,
   Plus,
   Receipt,
   RefreshCw,
+  RotateCcw,
   Search,
   Send,
   Settings,
   Shield,
+  ShieldAlert,
   ShieldCheck,
+  Sliders,
+  Timer,
   TrendingUp,
   UserCheck,
   UserCog,
@@ -50,6 +62,8 @@ import {AnySectionId, JobBoardKey} from '../../types/ats';
 import {JOB_BOARDS} from '../../data/roles';
 import {useAts} from '../../context/AtsContext';
 import {getAvailableCredits} from '../../utils/diceCredits';
+import {INITIAL_INTERVIEW_STATE} from '../../data/interviewManagementDefaults';
+import {INITIAL_PLACEMENT_STATE} from '../../data/placementManagementDefaults';
 import {Avatar} from '../shared/UIPrimitives';
 
 interface NavDef {
@@ -85,6 +99,10 @@ export const SUPER_ADMIN_NAV_ITEMS: NavDef[] = [
   {id: 'sa-roles', label: 'Roles & Permissions', icon: Shield},
   {id: 'sa-reports', label: 'Global Reports', icon: BarChart3},
   {id: 'sa-settings', label: 'System Settings', icon: Settings},
+  {id: 'adm-jobs', label: 'Job Management', icon: Briefcase},
+  {id: 'adm-interviews', label: 'Interview Management', icon: Video},
+  {id: 'adm-placements', label: 'Placement Management', icon: UserCheck},
+  {id: 'adm-backup', label: 'Backup & Recovery', icon: Database},
 ];
 
 export const ADMIN_NAV_ITEMS: NavDef[] = [
@@ -109,6 +127,97 @@ export const ADMIN_NAV_ITEMS: NavDef[] = [
   {id: 'adm-notifications', label: 'Notification Management', icon: Bell},
   {id: 'adm-config', label: 'System Configuration', icon: Settings},
   {id: 'adm-backup', label: 'Backup & Recovery', icon: Database},
+];
+
+export const EMPLOYEE_SUBNAV: NavDef[] = [
+  {id: 'adm-employees', label: 'Employee Directory', icon: Users},
+  {id: 'adm-departments', label: 'Departments', icon: Layers},
+  {id: 'adm-designations', label: 'Designations', icon: Award},
+  {id: 'adm-roles', label: 'Roles & Permissions', icon: Shield},
+  {id: 'adm-uam-dashboard', label: 'User Access Control', icon: UserCog},
+];
+
+export const RECRUITMENT_SUBNAV: NavDef[] = [
+  {id: 'adm-recruitment', label: 'Recruitment Overview', icon: Briefcase},
+  {id: 'adm-candidates', label: 'Candidate Management', icon: UserPlus},
+  {id: 'adm-interviews', label: 'Interview Management', icon: Video},
+  {id: 'adm-placements', label: 'Placement Management', icon: UserCheck},
+  {id: 'adm-jobs-overview', label: 'Job Management', icon: LayoutDashboard},
+];
+
+export const JOB_MGMT_SUBNAV: NavDef[] = [
+  {id: 'adm-jobs-overview', label: 'Overview', icon: LayoutDashboard},
+  {id: 'adm-jobs-all', label: 'All Jobs', icon: Briefcase},
+  {id: 'adm-jobs-sales-tracking', label: 'Sales-Wise Tracking', icon: Users},
+  {id: 'adm-jobs-approvals', label: 'Approvals', icon: CheckSquare},
+  {id: 'adm-jobs-assignments', label: 'Recruiter Assignments', icon: UserPlus},
+  {id: 'adm-jobs-statuses', label: 'Status Management', icon: GitBranch},
+  {id: 'adm-jobs-performance', label: 'Sales Performance', icon: BarChart3},
+  {id: 'adm-jobs-notifications', label: 'Notifications', icon: Bell},
+  {id: 'adm-jobs-schema-api', label: 'Schema & API', icon: Code2},
+];
+
+export const INTERVIEW_MGMT_SUBNAV: NavDef[] = [
+  {id: 'adm-interviews-overview', label: 'Overview', icon: LayoutDashboard},
+  {id: 'adm-interviews-candidates', label: 'Interview Candidates', icon: Users},
+  {id: 'adm-interviews-rounds', label: 'Rounds Config', icon: GitBranch},
+  {id: 'adm-interviews-next-round', label: 'Next Round Queue', icon: ArrowRight},
+  {id: 'adm-interviews-calendar', label: 'Calendar', icon: Calendar},
+  {id: 'adm-interviews-reports', label: 'Reports', icon: BarChart3},
+  {id: 'adm-interviews-reminders', label: 'Reminders & Alerts', icon: Bell},
+  {id: 'adm-interviews-activity', label: 'Activity History', icon: History},
+];
+
+export const PLACEMENT_MGMT_SUBNAV: NavDef[] = [
+  {id: 'adm-placements-overview', label: 'Overview', icon: LayoutDashboard},
+  {id: 'adm-placements-selected', label: 'Selected Candidates', icon: UserCheck},
+  {id: 'adm-placements-all', label: 'All Placements', icon: Users},
+  {id: 'adm-placements-offers', label: 'Offers & Approvals', icon: FileSignature},
+  {id: 'adm-placements-joining', label: 'Joining & Verification', icon: ClipboardCheck},
+  {id: 'adm-placements-revenue', label: 'Revenue', icon: DollarSign},
+  {id: 'adm-placements-replacements', label: 'Replacements', icon: RefreshCw},
+  {id: 'adm-placements-documents', label: 'Documents', icon: FileText},
+  {id: 'adm-placements-reports', label: 'Reports', icon: BarChart3},
+  {id: 'adm-placements-alerts', label: 'Alerts & Activity', icon: Bell},
+  {id: 'adm-placements-schema-api', label: 'Schema & API', icon: Database},
+];
+
+export const SALES_MGMT_SUBNAV: NavDef[] = [
+  {id: 'adm-sales', label: 'Sales Overview', icon: TrendingUp},
+  {id: 'adm-leads', label: 'Lead Management', icon: Send},
+  {id: 'adm-clients', label: 'Client Management', icon: Building2},
+  {id: 'adm-jobs-overview', label: 'Job Requirements', icon: Briefcase},
+  {id: 'adm-jobs-performance', label: 'Sales Performance', icon: BarChart3},
+  {id: 'adm-approvals', label: 'Approval Management', icon: CheckSquare},
+];
+
+export const REPORTS_SUBNAV: NavDef[] = [
+  {id: 'adm-reports-employee', label: 'Employee Performance', icon: Users},
+  {id: 'adm-reports-recruiter', label: 'Recruiter Performance', icon: UserCheck},
+  {id: 'adm-reports-team', label: 'Team Performance', icon: TrendingUp},
+  {id: 'adm-reports-recruitment', label: 'Recruitment Reports', icon: Briefcase},
+  {id: 'adm-reports-sales', label: 'Sales Reports', icon: BarChart3},
+  {id: 'adm-reports-client', label: 'Client Reports', icon: Building2},
+  {id: 'adm-reports-placement', label: 'Placement Reports', icon: Award},
+];
+
+export const BACKUP_RECOVERY_SUBNAV: NavDef[] = [
+  {id: 'adm-backup-overview', label: 'Overview', icon: LayoutDashboard},
+  {id: 'adm-backup-manage', label: 'Backup Management', icon: Database},
+  {id: 'adm-backup-schedules', label: 'Schedules', icon: CalendarClock},
+  {id: 'adm-backup-database', label: 'Database (22)', icon: Database},
+  {id: 'adm-backup-files', label: 'Files & Docs', icon: FileArchive},
+  {id: 'adm-backup-storage-history', label: 'Storage History', icon: HardDrive},
+  {id: 'adm-backup-verification', label: 'Verification', icon: ShieldCheck},
+  {id: 'adm-backup-recovery', label: 'Recovery', icon: RotateCcw},
+  {id: 'adm-backup-pitr', label: 'PITR', icon: Timer},
+  {id: 'adm-backup-dr', label: 'Disaster Recovery', icon: ShieldAlert},
+  {id: 'adm-backup-notifications', label: 'Notifications', icon: Bell},
+  {id: 'adm-backup-security', label: 'Security', icon: Lock},
+  {id: 'adm-backup-retention', label: 'Retention', icon: Sliders},
+  {id: 'adm-backup-audit', label: 'Audit Logs', icon: Activity},
+  {id: 'adm-backup-permissions', label: 'Access Control', icon: UserCog},
+  {id: 'adm-backup-architecture', label: 'Schema & API', icon: Code2},
 ];
 
 export const DICE_CREDIT_SUBNAV: NavDef[] = [
@@ -190,7 +299,104 @@ export function AppShell({children}: {children: React.ReactNode}) {
   const isUamSectionActive =
     activeSection === 'adm-user-access' ||
     UAM_SUBNAV.some((item) => item.id === activeSection);
+  const isBackupSectionActive =
+    activeSection === 'adm-backup' ||
+    BACKUP_RECOVERY_SUBNAV.some((item) => item.id === activeSection);
+  const isJobSectionActive =
+    activeSection === 'adm-jobs' ||
+    JOB_MGMT_SUBNAV.some((item) => item.id === activeSection);
+  const isInterviewSectionActive =
+    activeSection === 'adm-interviews' ||
+    INTERVIEW_MGMT_SUBNAV.some((item) => item.id === activeSection);
+  const isPlacementSectionActive =
+    activeSection === 'adm-placements' ||
+    PLACEMENT_MGMT_SUBNAV.some((item) => item.id === activeSection);
+  const isReportsSectionActive =
+    activeSection === 'adm-reports' ||
+    REPORTS_SUBNAV.some((item) => item.id === activeSection);
+
+  let interviewNextRoundCount = 0;
+  let interviewRemindersCount = 0;
+  let placementSelectedCount = 0;
+  let placementPendingOffersCount = 0;
+  if (currentUser?.id === 'admin') {
+    try {
+      const raw = localStorage.getItem('careerbridge_interview_mgmt_v1');
+      const parsed = raw ? JSON.parse(raw) : INITIAL_INTERVIEW_STATE;
+      const list = Array.isArray(parsed?.interviews)
+        ? parsed.interviews
+        : INITIAL_INTERVIEW_STATE.interviews;
+      const notifs = Array.isArray(parsed?.notifications)
+        ? parsed.notifications
+        : INITIAL_INTERVIEW_STATE.notifications;
+      interviewNextRoundCount = list.filter(
+        (i: {awaitingScheduling?: boolean; status?: string}) =>
+          i.awaitingScheduling && i.status !== 'Cancelled'
+      ).length;
+      interviewRemindersCount = notifs.filter((n: {read?: boolean}) => !n.read).length;
+    } catch {
+      interviewNextRoundCount = INITIAL_INTERVIEW_STATE.interviews.filter(
+        (i: {awaitingScheduling?: boolean; status?: string}) =>
+          i.awaitingScheduling && i.status !== 'Cancelled'
+      ).length;
+      interviewRemindersCount = INITIAL_INTERVIEW_STATE.notifications.filter(
+        (n: {read?: boolean}) => !n.read
+      ).length;
+    }
+
+    try {
+      const rawP = localStorage.getItem('careerbridge_placement_mgmt_v1');
+      const parsedP = rawP ? JSON.parse(rawP) : INITIAL_PLACEMENT_STATE;
+      const selectedList = Array.isArray(parsedP?.selectedCandidates)
+        ? parsedP.selectedCandidates
+        : INITIAL_PLACEMENT_STATE.selectedCandidates;
+      const placementsList = Array.isArray(parsedP?.placements)
+        ? parsedP.placements
+        : INITIAL_PLACEMENT_STATE.placements;
+      placementSelectedCount = selectedList.filter(
+        (s: {selectionStatus?: string}) => s.selectionStatus === 'Selected'
+      ).length;
+      placementPendingOffersCount = placementsList.filter(
+        (p: {offer?: {offerStatus?: string}}) => p.offer?.offerStatus === 'Pending Approval'
+      ).length;
+    } catch {
+      placementSelectedCount = INITIAL_PLACEMENT_STATE.selectedCandidates.filter(
+        (s: {selectionStatus?: string}) => s.selectionStatus === 'Selected'
+      ).length;
+      placementPendingOffersCount = INITIAL_PLACEMENT_STATE.placements.filter(
+        (p: {offer?: {offerStatus?: string}}) => p.offer?.offerStatus === 'Pending Approval'
+      ).length;
+    }
+  }
+
+  type AdminSubPanelKey =
+    | 'employees'
+    | 'recruitment'
+    | 'jobs'
+    | 'interviews'
+    | 'placements'
+    | 'sales'
+    | 'reports'
+    | 'backup'
+    | 'dice'
+    | 'security'
+    | 'uam';
+
+  // Default Dashboard View: second column completely hidden (null)
+  const [adminSubPanel, setAdminSubPanel] = useState<AdminSubPanelKey | null>(null);
+  const [adminRailExpanded, setAdminRailExpanded] = useState(false);
   const activeDiceAccount = getCurrentRecruiterCreditAccount();
+
+  const toggleAdminSubPanel = (key: AdminSubPanelKey, defaultSection: AnySectionId) => {
+    if (adminSubPanel === key) {
+      // Clicking the same module again closes the second column
+      setAdminSubPanel(null);
+      return;
+    }
+    // Clicking another module switches submenu immediately and updates main content
+    setAdminSubPanel(key);
+    handleNav(defaultSection);
+  };
 
   // Automatic idle session timeout honoring Admin Security Settings
   useEffect(() => {
@@ -354,6 +560,12 @@ export function AppShell({children}: {children: React.ReactNode}) {
   [
     ...SUPER_ADMIN_NAV_ITEMS,
     ...ADMIN_NAV_ITEMS,
+    ...EMPLOYEE_SUBNAV,
+    ...JOB_MGMT_SUBNAV,
+    ...INTERVIEW_MGMT_SUBNAV,
+    ...PLACEMENT_MGMT_SUBNAV,
+    ...REPORTS_SUBNAV,
+    ...BACKUP_RECOVERY_SUBNAV,
     ...DICE_CREDIT_SUBNAV,
     ...SECURITY_SETTINGS_SUBNAV,
     ...UAM_SUBNAV,
@@ -766,11 +978,432 @@ export function AppShell({children}: {children: React.ReactNode}) {
     </div>
   );
 
+  // Column 1 (Admin Desktop): Expandable / Collapsible main navigation rail
+  const AdminIconRail = (
+    <div
+      className={`flex flex-col h-full bg-[#0F172A] border-r border-slate-800/80 shrink-0 transition-[width] duration-200 ${
+        adminRailExpanded ? 'w-[228px]' : 'w-[64px]'
+      }`}
+    >
+      <div
+        className={`h-16 border-b border-slate-800/90 flex items-center shrink-0 ${
+          adminRailExpanded ? 'px-3 justify-between gap-2' : 'justify-center'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setAdminSubPanel(null);
+            handleNav('adm-overview');
+          }}
+          title="SAGES ATS — Admin Overview"
+          aria-label="SAGES ATS Home"
+          className="flex items-center gap-2.5 min-w-0 text-left group"
+        >
+          <span className="w-9 h-9 rounded-lg bg-blue-600 group-hover:bg-blue-700 text-white font-display font-bold text-sm flex items-center justify-center transition-colors shrink-0">
+            S
+          </span>
+          {adminRailExpanded && (
+            <span className="min-w-0">
+              <span className="block text-sm font-bold tracking-tight text-white font-display truncate">
+                SAGES ATS
+              </span>
+              <span className="block text-[11px] text-slate-400 truncate">
+                Admin Operations
+              </span>
+            </span>
+          )}
+        </button>
+        {adminRailExpanded && (
+          <button
+            type="button"
+            onClick={() => setAdminRailExpanded(false)}
+            title="Collapse navigation"
+            aria-label="Collapse navigation"
+            aria-expanded={true}
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white transition-colors shrink-0"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      {!adminRailExpanded && (
+        <div className="pt-2.5 px-2 flex justify-center shrink-0">
+          <button
+            type="button"
+            onClick={() => setAdminRailExpanded(true)}
+            title="Expand navigation"
+            aria-label="Expand navigation"
+            aria-expanded={false}
+            className="w-10 h-9 rounded-lg flex items-center justify-center text-slate-300 bg-slate-800/70 hover:bg-slate-800 hover:text-white border border-slate-700/70 transition-colors"
+          >
+            <PanelLeftOpen className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      <nav
+        className={`flex-1 overflow-y-auto sidebar-scroll py-3 flex flex-col gap-1 ${
+          adminRailExpanded ? 'px-2.5 items-stretch' : 'px-2 items-center'
+        }`}
+        aria-label="Admin Main Navigation"
+      >
+        {ADMIN_NAV_ITEMS.filter(
+          (item) =>
+            item.id !== 'adm-departments' &&
+            item.id !== 'adm-designations' &&
+            item.id !== 'adm-roles' &&
+            item.id !== 'adm-jobs' &&
+            item.id !== 'adm-candidates' &&
+            item.id !== 'adm-interviews' &&
+            item.id !== 'adm-placements'
+        ).map((item) => {
+          const Icon = item.icon;
+          const modulePanelMap: Partial<
+            Record<AnySectionId, {key: AdminSubPanelKey; defaultSection: AnySectionId}>
+          > = {
+            'adm-employees': {key: 'employees', defaultSection: 'adm-employees'},
+            'adm-recruitment': {key: 'recruitment', defaultSection: 'adm-recruitment'},
+            'adm-jobs': {key: 'jobs', defaultSection: 'adm-jobs-overview'},
+            'adm-interviews': {key: 'interviews', defaultSection: 'adm-interviews-overview'},
+            'adm-placements': {key: 'placements', defaultSection: 'adm-placements-overview'},
+            'adm-sales': {key: 'sales', defaultSection: 'adm-sales'},
+            'adm-reports': {key: 'reports', defaultSection: 'adm-reports-employee'},
+            'adm-backup': {key: 'backup', defaultSection: 'adm-backup-overview'},
+          };
+          const mapped = modulePanelMap[item.id];
+          const isPanelOpen = mapped ? adminSubPanel === mapped.key : false;
+          const isCurrentRoute =
+            item.id === 'adm-backup'
+              ? isBackupSectionActive
+              : item.id === 'adm-jobs'
+              ? isJobSectionActive
+              : item.id === 'adm-interviews'
+              ? isInterviewSectionActive
+              : item.id === 'adm-placements'
+              ? isPlacementSectionActive
+              : item.id === 'adm-reports'
+              ? isReportsSectionActive
+              : item.id === 'adm-recruitment'
+              ? activeSection === 'adm-recruitment' ||
+                activeSection === 'adm-candidates' ||
+                isJobSectionActive ||
+                isInterviewSectionActive ||
+                isPlacementSectionActive
+              : item.id === 'adm-employees'
+              ? activeSection === 'adm-employees' ||
+                activeSection === 'adm-departments' ||
+                activeSection === 'adm-designations' ||
+                activeSection === 'adm-roles'
+              : activeSection === item.id;
+          const active = isPanelOpen || isCurrentRoute;
+
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                if (mapped) {
+                  toggleAdminSubPanel(mapped.key, mapped.defaultSection);
+                } else {
+                  setAdminSubPanel(null);
+                  handleNav(item.id);
+                }
+              }}
+              title={item.label}
+              aria-label={item.label}
+              aria-expanded={mapped ? isPanelOpen : undefined}
+              aria-current={isCurrentRoute ? 'page' : undefined}
+              className={`rounded-lg flex items-center transition-colors shrink-0 ${
+                adminRailExpanded
+                  ? 'w-full px-3 py-2 gap-2.5 text-[13px] justify-start whitespace-nowrap'
+                  : 'w-10 h-10 justify-center'
+              } ${
+                active
+                  ? 'bg-blue-600 text-white font-semibold'
+                  : 'text-slate-300/85 hover:bg-slate-800 hover:text-white font-medium'
+              }`}
+            >
+              <Icon className="w-[18px] h-[18px] shrink-0" />
+              {adminRailExpanded && <span className="truncate">{item.label}</span>}
+            </button>
+          );
+        })}
+
+        <div
+          className={`border-t border-slate-800 my-1.5 ${
+            adminRailExpanded ? 'w-full' : 'w-6'
+          }`}
+        />
+
+        {adminRailExpanded && (
+          <div className="px-3 pt-0.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Submenus
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => toggleAdminSubPanel('dice', 'adm-dice-credits')}
+          title="Dice Credit Management"
+          aria-label="Dice Credit Management"
+          aria-expanded={adminSubPanel === 'dice'}
+          className={`rounded-lg flex items-center transition-colors shrink-0 ${
+            adminRailExpanded
+              ? 'w-full px-3 py-2 gap-2.5 text-[13px] justify-start whitespace-nowrap'
+              : 'w-10 h-10 justify-center'
+          } ${
+            adminSubPanel === 'dice' || isDiceSectionActive
+              ? 'bg-blue-600 text-white font-semibold'
+              : 'text-slate-300/85 hover:bg-slate-800 hover:text-white font-medium'
+          }`}
+        >
+          <Coins className="w-[18px] h-[18px] shrink-0" />
+          {adminRailExpanded && <span className="truncate">Dice Credit Management</span>}
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleAdminSubPanel('security', 'adm-sec-dashboard')}
+          title="Security Settings"
+          aria-label="Security Settings"
+          aria-expanded={adminSubPanel === 'security'}
+          className={`rounded-lg flex items-center transition-colors shrink-0 ${
+            adminRailExpanded
+              ? 'w-full px-3 py-2 gap-2.5 text-[13px] justify-start whitespace-nowrap'
+              : 'w-10 h-10 justify-center'
+          } ${
+            adminSubPanel === 'security' || isSecuritySectionActive
+              ? 'bg-blue-600 text-white font-semibold'
+              : 'text-slate-300/85 hover:bg-slate-800 hover:text-white font-medium'
+          }`}
+        >
+          <ShieldCheck className="w-[18px] h-[18px] shrink-0" />
+          {adminRailExpanded && <span className="truncate">Security Settings</span>}
+        </button>
+        <button
+          type="button"
+          onClick={() => toggleAdminSubPanel('uam', 'adm-uam-dashboard')}
+          title="User Access Management"
+          aria-label="User Access Management"
+          aria-expanded={adminSubPanel === 'uam'}
+          className={`rounded-lg flex items-center transition-colors shrink-0 ${
+            adminRailExpanded
+              ? 'w-full px-3 py-2 gap-2.5 text-[13px] justify-start whitespace-nowrap'
+              : 'w-10 h-10 justify-center'
+          } ${
+            adminSubPanel === 'uam' || isUamSectionActive
+              ? 'bg-blue-600 text-white font-semibold'
+              : 'text-slate-300/85 hover:bg-slate-800 hover:text-white font-medium'
+          }`}
+        >
+          <UserCog className="w-[18px] h-[18px] shrink-0" />
+          {adminRailExpanded && <span className="truncate">User Access Management</span>}
+        </button>
+      </nav>
+
+      <div
+        className={`border-t border-slate-800/90 py-3 flex flex-col shrink-0 ${
+          adminRailExpanded ? 'px-2.5 items-stretch' : 'px-2 items-center'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={logout}
+          title="Logout"
+          aria-label="Logout"
+          className={`rounded-lg flex items-center justify-center text-rose-300 hover:bg-rose-500/15 hover:text-rose-200 transition-colors ${
+            adminRailExpanded ? 'w-full px-3 py-2 gap-2 text-xs font-semibold' : 'w-10 h-10'
+          }`}
+        >
+          <LogOut className="w-[18px] h-[18px] shrink-0" />
+          {adminRailExpanded && <span>Logout</span>}
+        </button>
+      </div>
+    </div>
+  );
+
+  // Column 2 (Admin Desktop): Shown only when a module with a submenu is active
+  const SUBPANEL_CONFIG: Record<
+    AdminSubPanelKey,
+    {title: string; subtitle: string; items: NavDef[]}
+  > = {
+    employees: {
+      title: 'Employee Management',
+      subtitle: 'Directory, org structure & roles',
+      items: EMPLOYEE_SUBNAV,
+    },
+    recruitment: {
+      title: 'Recruitment Management',
+      subtitle: 'Pipeline, interviews & placements',
+      items: RECRUITMENT_SUBNAV,
+    },
+    jobs: {
+      title: 'Job Management',
+      subtitle: 'Requirements, approvals & tracking',
+      items: JOB_MGMT_SUBNAV,
+    },
+    interviews: {
+      title: 'Interview Management',
+      subtitle: 'Scheduling, rounds & feedback',
+      items: INTERVIEW_MGMT_SUBNAV.map((item) =>
+        item.id === 'adm-interviews-next-round' && interviewNextRoundCount > 0
+          ? {...item, badge: interviewNextRoundCount}
+          : item.id === 'adm-interviews-reminders' && interviewRemindersCount > 0
+          ? {...item, badge: interviewRemindersCount}
+          : item
+      ),
+    },
+    placements: {
+      title: 'Placement Management',
+      subtitle: 'Offers, joining & revenue',
+      items: PLACEMENT_MGMT_SUBNAV.map((item) =>
+        item.id === 'adm-placements-selected' && placementSelectedCount > 0
+          ? {...item, badge: placementSelectedCount}
+          : item.id === 'adm-placements-offers' && placementPendingOffersCount > 0
+          ? {...item, badge: placementPendingOffersCount}
+          : item
+      ),
+    },
+    sales: {
+      title: 'Sales Management',
+      subtitle: 'Leads, clients & performance',
+      items: SALES_MGMT_SUBNAV,
+    },
+    reports: {
+      title: 'Reports & Analytics',
+      subtitle: 'Performance & operational exports',
+      items: REPORTS_SUBNAV,
+    },
+    backup: {
+      title: 'Backup & Recovery',
+      subtitle: 'Snapshots, DR & PITR',
+      items: BACKUP_RECOVERY_SUBNAV,
+    },
+    dice: {
+      title: 'Dice Credit Management',
+      subtitle: 'Credits, allocation & history',
+      items: DICE_CREDIT_SUBNAV,
+    },
+    security: {
+      title: 'Security Settings',
+      subtitle: 'Authentication, policies & audit',
+      items: SECURITY_SETTINGS_SUBNAV,
+    },
+    uam: {
+      title: 'User Access Management',
+      subtitle: 'Roles, permissions & access',
+      items: UAM_SUBNAV,
+    },
+  };
+
+  const currentSubPanel = adminSubPanel ? SUBPANEL_CONFIG[adminSubPanel] : null;
+
+  const AdminSubmenuPanel = currentSubPanel ? (
+    <div className="flex flex-col h-full w-[232px] bg-white border-r border-slate-200 shrink-0">
+      <div className="h-16 px-4 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0">
+          <div className="text-[13px] font-bold text-slate-900 font-display truncate">
+            {currentSubPanel.title}
+          </div>
+          <div className="text-[11px] text-slate-500 truncate">
+            {currentSubPanel.subtitle}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setAdminSubPanel(null)}
+          title="Close submenu"
+          aria-label="Close submenu"
+          className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <nav
+        className="flex-1 overflow-y-auto sidebar-scroll px-3 py-4 space-y-1"
+        aria-label={currentSubPanel.title}
+      >
+        {currentSubPanel.items.map((sub) => {
+          const Icon = sub.icon;
+          const subActive =
+            activeSection === sub.id ||
+            (sub.id === 'adm-backup-overview' && activeSection === 'adm-backup') ||
+            (sub.id === 'adm-jobs-overview' && activeSection === 'adm-jobs') ||
+            (sub.id === 'adm-interviews-overview' && activeSection === 'adm-interviews') ||
+            (sub.id === 'adm-placements-overview' && activeSection === 'adm-placements') ||
+            (sub.id === 'adm-reports-employee' && activeSection === 'adm-reports');
+          return (
+            <button
+              key={`${adminSubPanel}-${sub.id}`}
+              type="button"
+              onClick={() => {
+                if (adminSubPanel === 'recruitment' || adminSubPanel === 'sales') {
+                  if (sub.id === 'adm-jobs-overview') {
+                    setAdminSubPanel('jobs');
+                    handleNav('adm-jobs-overview');
+                    return;
+                  }
+                  if (sub.id === 'adm-interviews') {
+                    setAdminSubPanel('interviews');
+                    handleNav('adm-interviews-overview');
+                    return;
+                  }
+                  if (sub.id === 'adm-placements') {
+                    setAdminSubPanel('placements');
+                    handleNav('adm-placements-overview');
+                    return;
+                  }
+                }
+                handleNav(sub.id);
+              }}
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13px] transition-colors whitespace-nowrap ${
+                subActive
+                  ? 'bg-blue-50 text-blue-700 font-semibold'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    subActive ? 'text-blue-600' : 'text-slate-400'
+                  }`}
+                />
+                <span className="truncate">{sub.label}</span>
+              </span>
+              {typeof sub.badge === 'number' && sub.badge > 0 && (
+                <span
+                  className={`px-1.5 py-0.5 text-[10px] font-bold rounded tabular-nums shrink-0 ${
+                    sub.id === 'adm-interviews-next-round' || sub.id === 'adm-placements-offers'
+                      ? 'bg-amber-100 text-amber-800'
+                      : sub.id === 'adm-placements-selected'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-blue-100 text-blue-800'
+                  }`}
+                >
+                  {sub.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  ) : null;
+
   return (
     <div className="min-h-screen flex bg-[#F6F8FB]">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block shrink-0 sticky top-0 h-screen">
-        {SidebarContent}
+      {/* Desktop Navigation: Main rail always visible; second column opens on demand per module */}
+      <aside className="hidden lg:flex shrink-0 sticky top-0 h-screen">
+        {isAdmin ? (
+          <>
+            {AdminIconRail}
+            {AdminSubmenuPanel}
+          </>
+        ) : (
+          SidebarContent
+        )}
       </aside>
 
       {/* Mobile Drawer */}

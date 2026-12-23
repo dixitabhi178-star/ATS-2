@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useState} from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -28,6 +28,12 @@ import {
 import {useAts} from '../../context/AtsContext';
 import {exportCsv, Modal, PageHeader} from '../shared/UIPrimitives';
 import {AddRequirementModal} from '../shared/AddRequirementModal';
+import {JobMgmtTabId} from '../../types/jobManagement';
+import {JobManagementHub} from './JobManagementHub';
+import {InterviewTabId} from '../../types/interviewManagement';
+import {InterviewManagementHub} from './InterviewManagementHub';
+import {PlacementTabId} from '../../types/placementManagement';
+import {PlacementManagementHub} from './PlacementManagementHub';
 import {
   generateAdminLetterheadPdf,
   PdfKpiItem,
@@ -42,150 +48,14 @@ const labelCls = 'block text-[11px] font-semibold text-slate-600 mb-1';
 /* =====================================================================
  * JOB MANAGEMENT
  * ===================================================================== */
-export function AdminJobsPage() {
-  const {requirements, managedUsers, updateRequirement, deleteRequirement, addApprovalRequest} = useAts();
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
-  const [jobModalOpen, setJobModalOpen] = useState(false);
-
-  const assignees = managedUsers.filter(
-    (u) =>
-      u.department === 'Recruitment' ||
-      u.role.includes('Recruitment') ||
-      u.role === 'Team Lead' ||
-      u.role === 'Recruiter'
-  );
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return requirements.filter((r) => {
-      if (statusFilter !== 'All' && r.status !== statusFilter) return false;
-      if (!q) return true;
-      return [r.code, r.title, r.client, r.location, r.assignedRecruiter].join(' ').toLowerCase().includes(q);
-    });
-  }, [requirements, search, statusFilter]);
-
-  const handleCloseJob = (job: JobRequirement) => {
-    updateRequirement(job.id, {status: 'Closed'});
-    addApprovalRequest({
-      activity: 'Job Closure',
-      authority: 'Recruitment Manager',
-      requestedBy: 'Admin',
-      targetLabel: `${job.code} — ${job.title}`,
-    });
-  };
-
-  return (
-    <div className="space-y-5">
-      <PageHeader
-        meta="Admin · Recruitment Operations"
-        title="Job Management"
-        subtitle="Create jobs, set priority, assign to Recruitment Managers, Team Leads, or Recruiters, and track closure approvals."
-        action={
-          <button
-            type="button"
-            onClick={() => setJobModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-indigo-600 text-white rounded-xl hover:bg-indigo-700"
-          >
-            <Plus className="w-3.5 h-3.5" /> Create Job
-          </button>
-        }
-      />
-
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search code, title, client..." className="w-full pl-9 pr-3 py-2 text-xs border border-slate-200 rounded-xl" />
-        </div>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white">
-          <option value="All">All Statuses</option>
-          <option value="Open">Open</option>
-          <option value="Pending Approval">Pending Approval</option>
-          <option value="On Hold">On Hold</option>
-          <option value="Closed">Closed</option>
-        </select>
-      </div>
-
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs min-w-[900px]">
-            <thead className="bg-slate-50/70 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="py-3.5 px-5">Job Code &amp; Title</th>
-                <th className="py-3.5 px-4">Client</th>
-                <th className="py-3.5 px-4">Priority</th>
-                <th className="py-3.5 px-4">Status</th>
-                <th className="py-3.5 px-4">Assigned Owner</th>
-                <th className="py-3.5 px-5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.length === 0 ? (
-                <tr><td colSpan={6} className="py-12 text-center text-slate-400">No jobs found. Click &ldquo;Create Job&rdquo; to add one.</td></tr>
-              ) : (
-                filtered.map((job) => (
-                  <tr key={job.id} className="hover:bg-slate-50/60">
-                    <td className="py-3.5 px-5">
-                      <div className="font-bold text-slate-900">{job.title}</div>
-                      <div className="text-[11px] font-mono text-indigo-600">{job.code} · {job.location}</div>
-                    </td>
-                    <td className="py-3.5 px-4 text-slate-700">{job.client}</td>
-                    <td className="py-3.5 px-4">
-                      <select
-                        value={job.priority}
-                        onChange={(e) => updateRequirement(job.id, {priority: e.target.value as JobRequirement['priority']})}
-                        className="px-2 py-1 text-[11px] border border-slate-200 rounded-lg bg-white"
-                      >
-                        <option>High</option>
-                        <option>Medium</option>
-                        <option>Normal</option>
-                      </select>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <select
-                        value={job.status}
-                        onChange={(e) => {
-                          const val = e.target.value as JobRequirement['status'];
-                          if (val === 'Closed') handleCloseJob(job);
-                          else updateRequirement(job.id, {status: val});
-                        }}
-                        className="px-2 py-1 text-[11px] border border-slate-200 rounded-lg bg-white"
-                      >
-                        <option>Open</option>
-                        <option>Pending Approval</option>
-                        <option>On Hold</option>
-                        <option>Closed</option>
-                      </select>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <select
-                        value={job.assignedRecruiter || ''}
-                        onChange={(e) => updateRequirement(job.id, {assignedRecruiter: e.target.value})}
-                        className="px-2 py-1 text-[11px] border border-slate-200 rounded-lg bg-white"
-                      >
-                        <option value="">Unassigned</option>
-                        <option value="Recruitment Manager">Recruitment Manager</option>
-                        <option value="Team Lead">Team Lead</option>
-                        {assignees.map((u) => (
-                          <option key={u.id} value={u.name}>{u.name} ({u.role})</option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-3.5 px-5 text-right">
-                      <button type="button" onClick={() => deleteRequirement(job.id)} className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg" title="Delete Job">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <AddRequirementModal open={jobModalOpen} onClose={() => setJobModalOpen(false)} />
-    </div>
-  );
+export function AdminJobsPage({
+  initialTab = 'overview',
+  hideTabBar = false,
+}: {
+  initialTab?: JobMgmtTabId;
+  hideTabBar?: boolean;
+} = {}) {
+  return <JobManagementHub initialTab={initialTab} hideTabBar={hideTabBar} />;
 }
 
 /* =====================================================================
@@ -359,155 +229,27 @@ export function AdminCandidatesPage() {
 /* =====================================================================
  * INTERVIEW MANAGEMENT & OFFER APPROVALS
  * ===================================================================== */
-export function AdminInterviewsPage() {
-  const {interviews, offers, updateOffer} = useAts();
-  return (
-    <div className="space-y-5">
-      <PageHeader
-        meta="Admin · Interviews & Offers"
-        title="Interview Management"
-        subtitle="Track scheduled interviews, feedback outcomes, and offer approvals."
-      />
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-100 font-bold text-xs text-slate-800">Interviews ({interviews.length})</div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs min-w-[680px]">
-            <thead className="bg-slate-50/70 border-b border-slate-200 text-slate-500">
-              <tr><th className="py-3 px-5">Candidate</th><th className="py-3 px-4">Job &amp; Client</th><th className="py-3 px-4">Round</th><th className="py-3 px-4">Date &amp; Time</th><th className="py-3 px-5">Outcome</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {interviews.length === 0 ? (
-                <tr><td colSpan={5} className="py-10 text-center text-slate-400">No interviews scheduled yet.</td></tr>
-              ) : (
-                interviews.map((i) => (
-                  <tr key={i.id}>
-                    <td className="py-3 px-5 font-semibold">{i.candidateName}</td>
-                    <td className="py-3 px-4">{i.reqTitle} · {i.client}</td>
-                    <td className="py-3 px-4">{i.round}</td>
-                    <td className="py-3 px-4 tabular-nums">{i.date} · {i.time}</td>
-                    <td className="py-3 px-5">{i.selectionStatus || i.outcome}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-100 font-bold text-xs text-slate-800">Offer Approvals ({offers.length})</div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs min-w-[680px]">
-            <thead className="bg-slate-50/70 border-b border-slate-200 text-slate-500">
-              <tr><th className="py-3 px-5">Candidate</th><th className="py-3 px-4">Client &amp; Role</th><th className="py-3 px-4">Offered Rate</th><th className="py-3 px-4">Approval</th><th className="py-3 px-5 text-right">Action</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {offers.length === 0 ? (
-                <tr><td colSpan={5} className="py-10 text-center text-slate-400">No offers pending approval.</td></tr>
-              ) : (
-                offers.map((o) => (
-                  <tr key={o.id}>
-                    <td className="py-3 px-5 font-semibold">{o.candidateName}</td>
-                    <td className="py-3 px-4">{o.client} · {o.reqTitle}</td>
-                    <td className="py-3 px-4 font-mono">{o.offeredPayRate}</td>
-                    <td className="py-3 px-4">{o.approvalStatus || 'Pending Approval'}</td>
-                    <td className="py-3 px-5 text-right">
-                      {o.approvalStatus !== 'Approved' && (
-                        <button
-                          type="button"
-                          onClick={() => updateOffer(o.id, {approvalStatus: 'Approved'})}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-emerald-600 text-white rounded-lg"
-                        >
-                          <CheckCircle2 className="w-3 h-3" /> Approve
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
+export function AdminInterviewsPage({
+  initialTab = 'overview',
+  hideTabBar = false,
+}: {
+  initialTab?: InterviewTabId;
+  hideTabBar?: boolean;
+} = {}) {
+  return <InterviewManagementHub initialTab={initialTab} hideTabBar={hideTabBar} />;
 }
 
 /* =====================================================================
  * PLACEMENT MANAGEMENT
  * ===================================================================== */
-export function AdminPlacementsPage() {
-  const {placements, updatePlacement, addApprovalRequest} = useAts();
-  return (
-    <div className="space-y-5">
-      <PageHeader
-        meta="Admin · Joining & Revenue"
-        title="Placement Management"
-        subtitle="Track candidate joining, onboarding, billing status, and placement approvals."
-      />
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs min-w-[820px]">
-            <thead className="bg-slate-50/70 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="py-3.5 px-5">Candidate &amp; Code</th>
-                <th className="py-3.5 px-4">Client &amp; Role</th>
-                <th className="py-3.5 px-4">Start Date</th>
-                <th className="py-3.5 px-4">Margin</th>
-                <th className="py-3.5 px-4">Status</th>
-                <th className="py-3.5 px-5 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {placements.length === 0 ? (
-                <tr><td colSpan={6} className="py-12 text-center text-slate-400">No placements recorded yet.</td></tr>
-              ) : (
-                placements.map((p) => (
-                  <tr key={p.id}>
-                    <td className="py-3.5 px-5">
-                      <div className="font-bold text-slate-900">{p.candidateName}</div>
-                      <div className="text-[11px] font-mono text-slate-500">{p.placementCode || p.id}</div>
-                    </td>
-                    <td className="py-3.5 px-4">{p.client} · {p.reqTitle}</td>
-                    <td className="py-3.5 px-4 tabular-nums">{p.startDate}</td>
-                    <td className="py-3.5 px-4 font-mono text-emerald-700 font-semibold">{moneyFmt(p.totalProjectedMargin)}</td>
-                    <td className="py-3.5 px-4">
-                      <select
-                        value={p.placementStatus || 'Active'}
-                        onChange={(e) => updatePlacement(p.id, {placementStatus: e.target.value as typeof p.placementStatus})}
-                        className="px-2 py-1 text-[11px] border border-slate-200 rounded-lg bg-white"
-                      >
-                        <option value="Active">Active</option>
-                        <option value="Completed">Completed</option>
-                        <option value="Replaced">Replaced</option>
-                        <option value="Backed Out">Backed Out</option>
-                      </select>
-                    </td>
-                    <td className="py-3.5 px-5 text-right">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          addApprovalRequest({
-                            activity: 'Placement Approval',
-                            authority: 'Recruitment Manager',
-                            requestedBy: 'Admin',
-                            targetLabel: `${p.candidateName} — ${p.client}`,
-                          })
-                        }
-                        className="px-2.5 py-1 text-[11px] font-semibold bg-indigo-50 text-indigo-700 rounded-lg hover:bg-indigo-100"
-                      >
-                        Request Approval
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
+export function AdminPlacementsPage({
+  initialTab = 'overview',
+  hideTabBar = false,
+}: {
+  initialTab?: PlacementTabId;
+  hideTabBar?: boolean;
+} = {}) {
+  return <PlacementManagementHub initialTab={initialTab} hideTabBar={hideTabBar} />;
 }
 
 /* =====================================================================
@@ -1063,7 +805,15 @@ const ADMIN_REPORT_TABS = [
   'Placement Reports',
 ] as const;
 
-export function AdminReportsPage() {
+export type AdminReportTab = (typeof ADMIN_REPORT_TABS)[number];
+
+export function AdminReportsPage({
+  initialTab = 'Employee Performance',
+  hideTabBar = false,
+}: {
+  initialTab?: AdminReportTab;
+  hideTabBar?: boolean;
+} = {}) {
   const {
     managedUsers,
     requirements,
@@ -1083,7 +833,11 @@ export function AdminReportsPage() {
     notify,
   } = useAts();
 
-  const [tab, setTab] = useState<(typeof ADMIN_REPORT_TABS)[number]>('Employee Performance');
+  const [tab, setTab] = useState<AdminReportTab>(initialTab);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [pdfScope, setPdfScope] = useState<'tab' | 'full'>('full');
   const [letterhead, setLetterhead] = useState({
@@ -1307,13 +1061,15 @@ export function AdminReportsPage() {
         }
       />
 
-      <div className="flex flex-wrap gap-2">
-        {ADMIN_REPORT_TABS.map((t) => (
-          <button key={t} type="button" onClick={() => setTab(t)} className={`px-3.5 py-2 text-xs font-semibold rounded-xl border ${tab === t ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}`}>
-            {t}
-          </button>
-        ))}
-      </div>
+      {!hideTabBar && (
+        <div className="flex flex-wrap gap-2">
+          {ADMIN_REPORT_TABS.map((t) => (
+            <button key={t} type="button" onClick={() => setTab(t)} className={`px-3.5 py-2 text-xs font-semibold rounded-xl border ${tab === t ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'}`}>
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
         <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">

@@ -916,28 +916,6 @@ export function UserAccessManagementPage({initialTab}: {initialTab: UamTabId}) {
         }
       />
 
-      <div className="bg-white border border-slate-200 rounded-xl p-1.5 overflow-x-auto">
-        <div className="flex items-center gap-1 min-w-max">
-          {UAM_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = tab.id === initialTab;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveSection(tab.sectionId)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors ${
-                  active ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {initialTab === 'dashboard' && <UamDashboardTab />}
       {initialTab === 'users' && <UamAllUsersTab canEdit={canEdit} onSelectUser={handleSelectUserAndGo} />}
       {initialTab === 'add-user' && <UamAddUserTab canEdit={canEdit} />}

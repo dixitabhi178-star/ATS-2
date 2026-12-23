@@ -16,15 +16,12 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
-  Settings,
   ShieldCheck,
   TrendingUp,
   Undo2,
   UserCheck,
-  Users,
 } from 'lucide-react';
 import {
-  AdminSectionId,
   DiceAllocationType,
   DiceCreditAllocation,
   DiceCreditTransaction,
@@ -48,20 +45,6 @@ export type DiceCreditTabId =
   | 'usage'
   | 'transactions'
   | 'settings';
-
-const TAB_ITEMS: {
-  id: DiceCreditTabId;
-  sectionId: AdminSectionId;
-  label: string;
-  icon: React.ComponentType<{className?: string}>;
-}[] = [
-  {id: 'overview', sectionId: 'adm-dice-credits', label: 'Credit Overview', icon: Coins},
-  {id: 'assign', sectionId: 'adm-dice-assign', label: 'Assign Credits', icon: Plus},
-  {id: 'details', sectionId: 'adm-dice-details', label: 'Recruiter Credit Details', icon: Users},
-  {id: 'usage', sectionId: 'adm-dice-usage', label: 'Credit Usage History', icon: History},
-  {id: 'transactions', sectionId: 'adm-dice-transactions', label: 'Credit Transactions', icon: FileText},
-  {id: 'settings', sectionId: 'adm-dice-settings', label: 'Credit Settings', icon: Settings},
-];
 
 const inputCls =
   'w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500';
@@ -534,31 +517,6 @@ export function DiceCreditManagementPage({
           </span>
         </div>
       )}
-
-      {/* Sub-module tab bar */}
-      <div className="border-b border-slate-200 overflow-x-auto">
-        <div className="flex items-center gap-1 min-w-max">
-          {TAB_ITEMS.map((t) => {
-            const Icon = t.icon;
-            const active = initialTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setActiveSection(t.sectionId)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap ${
-                  active
-                    ? 'border-indigo-600 text-indigo-700'
-                    : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
 
       {/* =================================================================
        * 1. CREDIT OVERVIEW
