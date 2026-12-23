@@ -55,7 +55,6 @@ import {
 } from './components/admin/AdminCore';
 import {
   AdminCandidatesPage,
-  AdminClientsPage,
   AdminFinancePage,
   AdminInterviewsPage,
   AdminJobsPage,
@@ -76,6 +75,8 @@ import {SecuritySettingsSuitePage} from './components/admin/SecuritySuiteHub';
 import {UserAccessManagementPage} from './components/admin/UserAccessHub';
 import {DiceCreditManagementPage} from './components/admin/DiceCreditManagement';
 import {ClientPocWorkspace} from './components/clients/ClientPocWorkspace';
+import {ClientManagementSuite} from './components/clients/cm/ClientManagementSuite';
+import {ClientMgmtTabId} from './components/clients/cm/cmTheme';
 import {RecManagerDashboard} from './components/recmanager/RecManagerDashboard';
 import {MyTeamWorkspace} from './components/recmanager/MyTeamWorkspace';
 import {
@@ -95,7 +96,7 @@ import {ToastStack} from './components/shared/UIPrimitives';
 import {SalesSectionId} from './types/ats';
 
 function WorkspaceRouter() {
-  const {currentUser, activeSection} = useAts();
+  const {currentUser, activeSection, setActiveSection} = useAts();
   const [showLegacyJobs, setShowLegacyJobs] = React.useState(false);
 
   if (!currentUser) {
@@ -199,7 +200,30 @@ function WorkspaceRouter() {
       case 'adm-placements-schema-api':
         return <AdminPlacementsPage initialTab="schema-api" hideTabBar={currentUser.id === 'admin'} />;
       case 'adm-clients':
-        return <AdminClientsPage />;
+      case 'cm-all-clients':
+      case 'cm-add-client':
+      case 'cm-contacts':
+      case 'cm-job-orders':
+      case 'cm-submissions':
+      case 'cm-interviews':
+      case 'cm-offers':
+      case 'cm-placements':
+      case 'cm-activities':
+      case 'cm-documents':
+      case 'cm-notes':
+      case 'cm-reports': {
+        const cmTab = (
+          activeSection === 'adm-clients'
+            ? 'all-clients'
+            : activeSection.replace('cm-', '')
+        ) as ClientMgmtTabId;
+        return (
+          <ClientManagementSuite
+            initialTab={cmTab}
+            onNavigateTab={(t) => setActiveSection(`cm-${t}` as SalesSectionId)}
+          />
+        );
+      }
       case 'adm-sales':
         return <AdminSalesPage />;
       case 'adm-leads':

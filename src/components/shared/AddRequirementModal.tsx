@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  ExternalLink,
   Eye,
   FileText,
   Globe,
@@ -102,32 +103,6 @@ const VISA_ELIGIBILITY_OPTIONS = [
   'No Specific Restriction',
 ] as const;
 
-const COMPLIANCE_OPTIONS = [
-  'Background Check',
-  'Drug Screening',
-  'Criminal Check',
-  'I-9 Verification',
-  'E-Verify',
-  'Reference Check',
-] as const;
-
-const JOB_VERIFICATION_CHECKLIST = [
-  'Job title verified',
-  'Job description reviewed',
-  'Primary skills verified',
-  'Secondary skills verified',
-  'Preferred skills verified',
-  'Experience verified',
-  'Education verified',
-  'Responsibilities verified',
-  'Location verified',
-  'Work mode verified',
-  'Contract type verified',
-  'Visa requirements verified',
-  'Rate details verified',
-  'Missing info reviewed',
-] as const;
-
 const APPROVAL_MANAGERS = [
   {name: 'Daniel Foster', email: 'daniel.foster@sages-demo.com'},
   {name: 'Sophia Martinez', email: 'sophia.martinez@sages-demo.com'},
@@ -181,8 +156,13 @@ export function AddRequirementModal({
     currentUser,
     notify,
   } = useAts();
+  const isRecruiter =
+    currentUser?.id === 'recruiter' ||
+    currentUser?.role?.trim().toLowerCase() === 'recruiter';
   const jdFileRef = useRef<HTMLInputElement>(null);
   const recruiterDropdownRef = useRef<HTMLDivElement>(null);
+  const clientDropdownRef = useRef<HTMLDivElement>(null);
+  const contactDropdownRef = useRef<HTMLDivElement>(null);
 
   const [step, setStep] = useState<WizardStep>(1);
   const [reqCode, setReqCode] = useState('REQ-2026-00003');
@@ -191,6 +171,11 @@ export function AddRequirementModal({
   // Step 1: Client Information
   const [sendClientToRecruiter, setSendClientToRecruiter] = useState(true);
   const [selectedClientId, setSelectedClientId] = useState('');
+  const [clientDropdownOpen, setClientDropdownOpen] = useState(false);
+  const [clientSearch, setClientSearch] = useState('');
+  const [selectedContactId, setSelectedContactId] = useState('');
+  const [contactDropdownOpen, setContactDropdownOpen] = useState(false);
+  const [contactSearch, setContactSearch] = useState('');
   const [quickClientOpen, setQuickClientOpen] = useState(false);
   const [qcName, setQcName] = useState('');
   const [qcContact, setQcContact] = useState('');
@@ -231,7 +216,6 @@ export function AddRequirementModal({
     '("Senior Java Developer" OR "Java Developer") AND ("Java" OR "Spring Boot")'
   );
   const [booleanEdited, setBooleanEdited] = useState(false);
-  const [jobChecks, setJobChecks] = useState<Record<string, boolean>>({});
 
   // Step 2: US Location, Contract & Visa
   const [usState, setUsState] = useState('Texas');
@@ -261,9 +245,6 @@ export function AddRequirementModal({
   const [billRate, setBillRate] = useState('$95/hr');
   const [payRate, setPayRate] = useState('$68/hr');
   const [rateType, setRateType] = useState<'Hourly' | 'Annual'>('Hourly');
-
-  const [complianceItems, setComplianceItems] = useState<Record<string, boolean>>({});
-  const [complianceNotes, setComplianceNotes] = useState('');
 
   // Step 3: Manager Approval Information
   const formatApprovalTimestamp = () =>
@@ -312,9 +293,13 @@ export function AddRequirementModal({
     setApprovalDateTime(formatApprovalTimestamp());
     setRecruiterDropdownOpen(false);
     setRecruiterSearch('');
-    const firstClient = clients[0];
-    setSelectedClientId(firstClient?.id || '');
-    setEndClient(firstClient ? `${firstClient.companyName} (${firstClient.companyName})` : '');
+    setClientDropdownOpen(false);
+    setClientSearch('');
+    setContactDropdownOpen(false);
+    setContactSearch('');
+    setSelectedClientId('');
+    setSelectedContactId('');
+    setEndClient('');
     setQuickClientOpen(false);
     setPreviewJdOpen(false);
     setBooleanEdited(false);
@@ -322,18 +307,34 @@ export function AddRequirementModal({
   }, [open, defaultApprovalMode]);
 
   useEffect(() => {
-    if (!recruiterDropdownOpen) return;
+    if (!recruiterDropdownOpen && !clientDropdownOpen && !contactDropdownOpen) return;
     const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
       if (
+        recruiterDropdownOpen &&
         recruiterDropdownRef.current &&
-        !recruiterDropdownRef.current.contains(e.target as Node)
+        !recruiterDropdownRef.current.contains(target)
       ) {
         setRecruiterDropdownOpen(false);
+      }
+      if (
+        clientDropdownOpen &&
+        clientDropdownRef.current &&
+        !clientDropdownRef.current.contains(target)
+      ) {
+        setClientDropdownOpen(false);
+      }
+      if (
+        contactDropdownOpen &&
+        contactDropdownRef.current &&
+        !contactDropdownRef.current.contains(target)
+      ) {
+        setContactDropdownOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
-  }, [recruiterDropdownOpen]);
+  }, [recruiterDropdownOpen, clientDropdownOpen, contactDropdownOpen]);
 
   const activeRecruiters = useMemo(() => {
     const fromManaged = managedUsers
@@ -399,20 +400,101 @@ export function AddRequirementModal({
     }
   }, [title, primarySkills, booleanEdited]);
 
+  const filteredClients = useMemo(() => {
+    const q = clientSearch.trim().toLowerCase();
+    const activeList = clients.filter((c) => c.status !== 'Blacklisted');
+    if (!q) return activeList;
+    return activeList.filter((c) =>
+      `${c.companyName} ${c.clientCode || ''} ${c.industry || ''}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [clients, clientSearch]);
+
   const selectedClient = useMemo(
-    () => clients.find((c) => c.id === selectedClientId) || clients[0] || null,
+    () => (selectedClientId ? clients.find((c) => c.id === selectedClientId) || null : null),
     [clients, selectedClientId]
   );
 
-  const clientContact = useMemo(() => {
-    if (!selectedClient) return null;
-    const firstWord = selectedClient.companyName.toLowerCase().split(' ')[0];
-    return (
-      contacts.find((ct) => ct.company.toLowerCase().includes(firstWord)) ||
-      contacts[0] ||
-      null
-    );
+  // Load all contacts belonging to the selected client (Client Management POCs + fallback primary contact)
+  const clientContacts = useMemo(() => {
+    if (!selectedClient) return [];
+    const targetName = selectedClient.companyName.trim().toLowerCase();
+    const targetCode = (selectedClient.clientCode || '').trim().toLowerCase();
+
+    const matched = contacts
+      .filter((ct) => {
+        if (ct.archived) return false;
+        if (ct.isCompanyRecord) return false;
+        if (ct.clientId && ct.clientId === selectedClient.id) return true;
+        if (targetCode && ct.clientCode && ct.clientCode.trim().toLowerCase() === targetCode) {
+          return true;
+        }
+        const ctCompany = (ct.company || '').trim().toLowerCase();
+        return Boolean(targetName && ctCompany && ctCompany === targetName);
+      })
+      .map((ct) => ({
+        id: ct.id,
+        name: (ct.name || [ct.firstName, ct.lastName].filter(Boolean).join(' ')).trim() || 'Unnamed Contact',
+        designation: ct.title || ct.contactRole || ct.roleType || '—',
+        email: ct.email || ct.companyEmail || '',
+        phone: ct.phone || ct.companyPhone || '',
+        mobile: ct.mobileNumber || ct.alternateNumber || '',
+        linkedIn: ct.linkedInUrl || ct.companyLinkedIn || '',
+        primaryContact: Boolean(ct.primaryContact),
+      }))
+      .sort((a, b) => Number(b.primaryContact) - Number(a.primaryContact) || a.name.localeCompare(b.name));
+
+    if (matched.length > 0) return matched;
+
+    if (selectedClient.primaryContact?.trim()) {
+      return [
+        {
+          id: `primary-${selectedClient.id}`,
+          name: selectedClient.primaryContact.trim(),
+          designation: 'Primary POC',
+          email: selectedClient.email || '',
+          phone: selectedClient.companyPhone || '',
+          mobile: selectedClient.alternatePhone || '',
+          linkedIn: selectedClient.companyLinkedIn || '',
+          primaryContact: true,
+        },
+      ];
+    }
+
+    return [];
   }, [contacts, selectedClient]);
+
+  const filteredClientContacts = useMemo(() => {
+    const q = contactSearch.trim().toLowerCase();
+    if (!q) return clientContacts;
+    return clientContacts.filter((ct) =>
+      `${ct.name} ${ct.designation} ${ct.email} ${ct.phone} ${ct.mobile}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [clientContacts, contactSearch]);
+
+  const clientContact = useMemo(
+    () =>
+      selectedContactId
+        ? clientContacts.find((ct) => ct.id === selectedContactId) || null
+        : null,
+    [clientContacts, selectedContactId]
+  );
+
+  // Auto-select Primary Contact whenever the selected client changes
+  useEffect(() => {
+    if (!selectedClient) {
+      setSelectedContactId('');
+      return;
+    }
+    setSelectedContactId((prev) => {
+      if (prev && clientContacts.some((ct) => ct.id === prev)) return prev;
+      const primary = clientContacts.find((ct) => ct.primaryContact) || clientContacts[0];
+      return primary?.id || '';
+    });
+  }, [selectedClient, clientContacts]);
 
   const stateMeta = US_STATES_DATA[usState] || US_STATES_DATA.Texas;
   const autoDurationMonths = useMemo(
@@ -450,9 +532,6 @@ export function AddRequirementModal({
   const marginEst = Math.max(0, billNum - payNum);
 
   if (!open) return null;
-
-  const jobCheckedCount = JOB_VERIFICATION_CHECKLIST.filter((i) => jobChecks[i]).length;
-  const complianceCheckedCount = COMPLIANCE_OPTIONS.filter((i) => complianceItems[i]).length;
 
   const handleStateChange = (nextState: string) => {
     setUsState(nextState);
@@ -572,6 +651,9 @@ export function AddRequirementModal({
       owner: currentUser?.name || 'Rohan Sharma',
     });
     setSelectedClientId(newId);
+    setSelectedContactId('');
+    setClientSearch('');
+    setContactSearch('');
     setEndClient(`${qcName.trim()} (${qcName.trim()})`);
     setQuickClientOpen(false);
     setQcName('');
@@ -587,6 +669,16 @@ export function AddRequirementModal({
 
   const handleFinalize = (isDraft: boolean) => {
     if (!isDraft) {
+      if (!selectedClient) {
+        setStep(1);
+        notify('Client Name is mandatory before verification.', 'warning');
+        return;
+      }
+      if (!clientContact) {
+        setStep(1);
+        notify('Primary Contact is mandatory before verification.', 'warning');
+        return;
+      }
       if (!title.trim()) {
         setStep(1);
         notify('Job Title is mandatory before verification.', 'warning');
@@ -628,6 +720,9 @@ export function AddRequirementModal({
       code: reqCode,
       title: title.trim() || 'Senior Java Developer',
       client: selectedClient?.companyName || '',
+      pocId: sendClientToRecruiter ? clientContact?.id || undefined : undefined,
+      pocName: sendClientToRecruiter ? clientContact?.name || undefined : undefined,
+      sendClientToRecruiter,
       department: department.trim() || 'Enterprise Engineering',
       location: `${usCity}, ${usState}`,
       workMode,
@@ -649,7 +744,7 @@ export function AddRequirementModal({
       managerApprovalStatus,
       managerRemarks: managerComments.trim() || undefined,
       approvalDateTime: finalApprovalTimestamp,
-      accountManager: selectedClient?.owner || managerObj.name,
+      accountManager: selectedClient?.assignedSalesManager || selectedClient?.owner || managerObj.name,
       postedAt: receivedDate,
       jobStartDate: contractStart,
       expectedClosureDate: deadlineDate,
@@ -661,13 +756,11 @@ export function AddRequirementModal({
         `Job ID: ${jobCode}`,
         `Engagement: ${employmentBase} · ${engagementType} (${autoDurationMonths} mos)`,
         `Extension: ${extensionPossibility}`,
-        `Compliance: ${COMPLIANCE_OPTIONS.filter((c) => complianceItems[c]).join(', ') || 'Pending'}`,
         `Manager Approval: ${managerApprovalStatus} (${finalApprovalTimestamp})`,
         selectedRecruiter
           ? `Assigned Recruiter: ${selectedRecruiter.name} (${selectedRecruiter.id})`
           : '',
         managerComments.trim() ? `Manager Remarks: ${managerComments.trim()}` : '',
-        complianceNotes.trim() ? `Compliance Notes: ${complianceNotes.trim()}` : '',
       ]
         .filter(Boolean)
         .join(' | '),
@@ -776,7 +869,7 @@ export function AddRequirementModal({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <Building2 className="w-4 h-4 text-indigo-600" />
-                    1. Client Information <span className="text-xs font-normal text-slate-400">(Optional)</span>
+                    1. Client Information
                   </h3>
                   <div className="flex flex-wrap items-center gap-3">
                     <div className="flex items-center gap-2 text-xs">
@@ -811,6 +904,12 @@ export function AddRequirementModal({
                     </button>
                   </div>
                 </div>
+
+                {!sendClientToRecruiter && (
+                  <div className="px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-800">
+                    Client details (Client Name, Client ID, and Contact info) will not be sent to or visible to Recruiters.
+                  </div>
+                )}
 
                 {quickClientOpen && (
                   <form
@@ -855,52 +954,299 @@ export function AddRequirementModal({
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Select Client Account
+                  {/* Searchable Client Name Dropdown */}
+                  <div className="sm:col-span-2 relative" ref={clientDropdownRef}>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Client Name <span className="text-rose-500">*</span>
                     </label>
-                    <select
-                      value={selectedClient?.id || ''}
-                      onChange={(e) => {
-                        setSelectedClientId(e.target.value);
-                        const cl = clients.find((c) => c.id === e.target.value);
-                        if (cl) setEndClient(`${cl.companyName} (${cl.companyName})`);
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setClientDropdownOpen((o) => !o);
+                        setContactDropdownOpen(false);
                       }}
-                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white text-left flex items-center justify-between gap-2 hover:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400"
                     >
-                      {clients.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.companyName}
-                        </option>
-                      ))}
-                    </select>
+                      <span className="truncate">
+                        {selectedClient ? (
+                          <>
+                            <span className="font-semibold text-slate-900">
+                              {selectedClient.companyName}
+                            </span>
+                            {selectedClient.clientCode && (
+                              <span className="ml-2 font-mono text-[11px] text-indigo-600">
+                                {selectedClient.clientCode}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-slate-400">
+                            Search &amp; select client by Company Name or Client ID...
+                          </span>
+                        )}
+                      </span>
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+
+                    {clientDropdownOpen && (
+                      <div className="absolute left-0 right-0 mt-1.5 z-40 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden">
+                        <div className="p-2 border-b border-slate-100 relative">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-4 top-4.5 pointer-events-none" />
+                          <input
+                            type="text"
+                            autoFocus
+                            value={clientSearch}
+                            onChange={(e) => setClientSearch(e.target.value)}
+                            placeholder="Search Company Name or Client ID..."
+                            className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-400"
+                          />
+                        </div>
+                        <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                          {filteredClients.length === 0 ? (
+                            <div className="px-3 py-4 text-center text-slate-400">
+                              No clients match "{clientSearch}"
+                            </div>
+                          ) : (
+                            filteredClients.map((cl) => {
+                              const active = selectedClientId === cl.id;
+                              return (
+                                <button
+                                  key={cl.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedClientId(cl.id);
+                                    setSelectedContactId('');
+                                    setContactSearch('');
+                                    setEndClient(`${cl.companyName} (${cl.companyName})`);
+                                    setClientDropdownOpen(false);
+                                    setClientSearch('');
+                                  }}
+                                  className={`w-full px-3 py-2.5 text-left flex items-center justify-between gap-2 hover:bg-indigo-50/70 transition-colors ${
+                                    active ? 'bg-indigo-50' : ''
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-semibold text-slate-900 truncate">
+                                      {cl.companyName}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 truncate">
+                                      <span className="font-mono text-indigo-600">
+                                        {cl.clientCode || cl.id}
+                                      </span>
+                                      {cl.industry ? ` · ${cl.industry}` : ''}
+                                      {cl.status ? ` · ${cl.status}` : ''}
+                                    </div>
+                                  </div>
+                                  {active && <Check className="w-4 h-4 text-indigo-600 shrink-0" />}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <div className="bg-slate-50 border border-slate-100 rounded-xl px-3 py-2">
-                    <div className="text-[10px] text-slate-400">Client Type</div>
-                    <div className="font-semibold text-slate-800 mt-0.5">Direct Client</div>
+
+                  {/* Client ID (Auto-populated) */}
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      Client ID (Auto-populated)
+                    </label>
+                    <input
+                      readOnly
+                      value={selectedClient?.clientCode || selectedClient?.id || ''}
+                      placeholder="Select a client to auto-populate"
+                      className="w-full px-3 py-2 font-mono font-semibold border border-slate-100 rounded-xl bg-slate-50 text-indigo-700 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400"
+                    />
                   </div>
-                  <div className="bg-slate-50 border border-slate-100 rounded-xl px-3 py-2">
-                    <div className="text-[10px] text-slate-400">Account / Sales Lead</div>
-                    <div className="font-semibold text-slate-800 mt-0.5 truncate">
-                      {selectedClient?.owner || 'Sophia Martinez'} · {currentUser?.name || 'Rohan Sharma'}
-                    </div>
+
+                  {/* Searchable Primary Contact Dropdown */}
+                  <div className="sm:col-span-2 relative" ref={contactDropdownRef}>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Primary Contact <span className="text-rose-500">*</span>
+                    </label>
+                    <button
+                      type="button"
+                      disabled={!selectedClient}
+                      onClick={() => {
+                        setContactDropdownOpen((o) => !o);
+                        setClientDropdownOpen(false);
+                      }}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl bg-white text-left flex items-center justify-between gap-2 hover:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed"
+                    >
+                      <span className="truncate">
+                        {clientContact ? (
+                          <>
+                            <span className="font-semibold text-slate-900">
+                              {clientContact.name}
+                            </span>
+                            {clientContact.designation && clientContact.designation !== '—' && (
+                              <span className="text-slate-500"> · {clientContact.designation}</span>
+                            )}
+                            {clientContact.email && (
+                              <span className="text-indigo-600 font-mono text-[11px]">
+                                {' '}
+                                ({clientContact.email})
+                              </span>
+                            )}
+                          </>
+                        ) : selectedClient ? (
+                          <span className="text-slate-400">
+                            {clientContacts.length > 0
+                              ? 'Search & select primary contact...'
+                              : 'No contacts found for this client'}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">Select a client first...</span>
+                        )}
+                      </span>
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                    </button>
+
+                    {contactDropdownOpen && selectedClient && (
+                      <div className="absolute left-0 right-0 mt-1.5 z-40 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden">
+                        <div className="p-2 border-b border-slate-100 relative">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-4 top-4.5 pointer-events-none" />
+                          <input
+                            type="text"
+                            autoFocus
+                            value={contactSearch}
+                            onChange={(e) => setContactSearch(e.target.value)}
+                            placeholder="Search contact name, designation, or email..."
+                            className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-400"
+                          />
+                        </div>
+                        <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                          {filteredClientContacts.length === 0 ? (
+                            <div className="px-3 py-4 text-center text-slate-400">
+                              No contacts found for {selectedClient.companyName}.
+                            </div>
+                          ) : (
+                            filteredClientContacts.map((ct) => {
+                              const active = selectedContactId === ct.id;
+                              return (
+                                <button
+                                  key={ct.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedContactId(ct.id);
+                                    setContactDropdownOpen(false);
+                                    setContactSearch('');
+                                  }}
+                                  className={`w-full px-3 py-2.5 text-left flex items-center justify-between gap-2 hover:bg-indigo-50/70 transition-colors ${
+                                    active ? 'bg-indigo-50' : ''
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="font-semibold text-slate-900 truncate">
+                                      {ct.name}
+                                      {ct.primaryContact && (
+                                        <span className="ml-1.5 text-[10px] font-semibold text-amber-700">
+                                          · Primary
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 truncate">
+                                      {ct.designation}
+                                      {ct.email ? (
+                                        <>
+                                          {' · '}
+                                          <span className="font-mono text-indigo-600">
+                                            {ct.email}
+                                          </span>
+                                        </>
+                                      ) : null}
+                                    </div>
+                                  </div>
+                                  {active && <Check className="w-4 h-4 text-indigo-600 shrink-0" />}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <div className="bg-slate-50 border border-slate-100 rounded-xl px-3 py-2">
-                    <div className="text-[10px] text-slate-400">Primary Contact</div>
-                    <div className="font-semibold text-slate-800 mt-0.5">
-                      {clientContact?.name || selectedClient?.primaryContact || 'Marcus Vance'}
-                    </div>
+
+                  {/* Contact Designation (Auto-populated) */}
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      Contact Designation (Auto-populated)
+                    </label>
+                    <input
+                      readOnly
+                      value={clientContact?.designation || ''}
+                      placeholder="Auto-populated"
+                      className="w-full px-3 py-2 border border-slate-100 rounded-xl bg-slate-50 text-slate-800 font-medium placeholder:text-slate-400"
+                    />
                   </div>
-                  <div className="bg-slate-50 border border-slate-100 rounded-xl px-3 py-2 sm:col-span-2">
-                    <div className="text-[10px] text-slate-400">Contact Email</div>
-                    <div className="font-mono text-indigo-600 mt-0.5 truncate">
-                      {clientContact?.email || selectedClient?.email || 'marcus.vance@meridianenergy.com'}
-                    </div>
+
+                  {/* Contact Email (Auto-populated) */}
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      Contact Email (Auto-populated)
+                    </label>
+                    <input
+                      readOnly
+                      value={clientContact?.email || ''}
+                      placeholder="Auto-populated"
+                      className="w-full px-3 py-2 font-mono border border-slate-100 rounded-xl bg-slate-50 text-indigo-700 placeholder:font-sans placeholder:text-slate-400"
+                    />
                   </div>
-                  <div className="bg-slate-50 border border-slate-100 rounded-xl px-3 py-2">
-                    <div className="text-[10px] text-slate-400">Contact Phone</div>
-                    <div className="font-mono text-slate-800 mt-0.5">
-                      {clientContact?.phone || '+1 (713) 555-0120'}
+
+                  {/* Contact Phone (Auto-populated) */}
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      Contact Phone (Auto-populated)
+                    </label>
+                    <input
+                      readOnly
+                      value={clientContact?.phone || ''}
+                      placeholder="Auto-populated"
+                      className="w-full px-3 py-2 font-mono border border-slate-100 rounded-xl bg-slate-50 text-slate-800 placeholder:font-sans placeholder:text-slate-400"
+                    />
+                  </div>
+
+                  {/* Contact Mobile Number (Auto-populated) */}
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      Contact Mobile Number (Auto-populated)
+                    </label>
+                    <input
+                      readOnly
+                      value={clientContact?.mobile || ''}
+                      placeholder="Auto-populated"
+                      className="w-full px-3 py-2 font-mono border border-slate-100 rounded-xl bg-slate-50 text-slate-800 placeholder:font-sans placeholder:text-slate-400"
+                    />
+                  </div>
+
+                  {/* Contact LinkedIn Profile (Auto-populated) */}
+                  <div className="sm:col-span-2 lg:col-span-4">
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      Contact LinkedIn Profile (Auto-populated)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        readOnly
+                        value={clientContact?.linkedIn || ''}
+                        placeholder="Auto-populated"
+                        className="flex-1 min-w-0 px-3 py-2 font-mono border border-slate-100 rounded-xl bg-slate-50 text-indigo-700 placeholder:font-sans placeholder:text-slate-400"
+                      />
+                      {clientContact?.linkedIn && (
+                        <a
+                          href={
+                            clientContact.linkedIn.startsWith('http')
+                              ? clientContact.linkedIn
+                              : `https://${clientContact.linkedIn}`
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Open LinkedIn Profile"
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold hover:bg-slate-50 whitespace-nowrap shrink-0"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5 text-indigo-600" /> Open
+                        </a>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1300,49 +1646,6 @@ export function AddRequirementModal({
                     className="w-full px-3.5 py-2 font-mono text-xs bg-indigo-50/40 border border-indigo-200 rounded-xl text-indigo-900 focus:outline-none focus:border-indigo-400"
                   />
                 </div>
-
-                {/* Job Info Verification Checklist */}
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-900">
-                      Job Information Verification Checklist ({jobCheckedCount} / {JOB_VERIFICATION_CHECKLIST.length})
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const allChecked = jobCheckedCount === JOB_VERIFICATION_CHECKLIST.length;
-                        const next: Record<string, boolean> = {};
-                        JOB_VERIFICATION_CHECKLIST.forEach((item) => {
-                          next[item] = !allChecked;
-                        });
-                        setJobChecks(next);
-                      }}
-                      className="text-[11px] font-semibold text-indigo-600 hover:underline"
-                    >
-                      {jobCheckedCount === JOB_VERIFICATION_CHECKLIST.length ? 'Clear All' : 'Check All'}
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                    {JOB_VERIFICATION_CHECKLIST.map((item) => (
-                      <label
-                        key={item}
-                        className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-[11px] cursor-pointer transition-colors ${
-                          jobChecks[item]
-                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800 font-semibold'
-                            : 'bg-slate-50/60 border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(jobChecks[item])}
-                          onChange={(e) => setJobChecks((p) => ({...p, [item]: e.target.checked}))}
-                          className="rounded border-slate-300 text-emerald-600"
-                        />
-                        <span>{item}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
               </section>
             </>
           )}
@@ -1710,8 +2013,8 @@ export function AddRequirementModal({
                 </div>
               </div>
 
-              {/* Salary & Rate Structure (USD) + Compliance */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Salary & Rate Structure (USD) */}
+              <div className="grid grid-cols-1 gap-4">
                 <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
                   <div>
                     <h4 className="text-xs font-bold text-slate-900">Salary &amp; Rate Structure (USD)</h4>
@@ -1720,14 +2023,16 @@ export function AddRequirementModal({
                     </p>
                   </div>
                   <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">Client Bill Rate</label>
-                      <input
-                        value={billRate}
-                        onChange={(e) => setBillRate(e.target.value)}
-                        className="w-full px-3 py-2 font-mono font-semibold border border-slate-200 rounded-xl bg-white"
-                      />
-                    </div>
+                    {!isRecruiter && (
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">Client Bill Rate</label>
+                        <input
+                          value={billRate}
+                          onChange={(e) => setBillRate(e.target.value)}
+                          className="w-full px-3 py-2 font-mono font-semibold border border-slate-200 rounded-xl bg-white"
+                        />
+                      </div>
+                    )}
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-700 mb-1">Target Pay Rate</label>
                       <input
@@ -1747,59 +2052,15 @@ export function AddRequirementModal({
                         <option value="Annual">Annual</option>
                       </select>
                     </div>
-                    <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl px-3 py-2">
-                      <div className="text-[10px] text-emerald-700 font-medium">Est. Gross Margin</div>
-                      <div className="font-mono font-bold text-emerald-800 text-sm">
-                        ${marginEst.toFixed(0)}/{rateType === 'Hourly' ? 'hr' : 'yr'}
+                    {!isRecruiter && (
+                      <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl px-3 py-2">
+                        <div className="text-[10px] text-emerald-700 font-medium">Est. Gross Margin</div>
+                        <div className="font-mono font-bold text-emerald-800 text-sm">
+                          ${marginEst.toFixed(0)}/{rateType === 'Hourly' ? 'hr' : 'yr'}
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
-                </div>
-
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-xs font-bold text-slate-900">
-                      Compliance, I-9, E-Verify &amp; Background
-                    </h4>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
-                        complianceCheckedCount > 0
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-amber-50 text-amber-700 border-amber-200'
-                      }`}
-                    >
-                      {complianceCheckedCount > 0 ? `${complianceCheckedCount} Selected` : 'Pending'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {COMPLIANCE_OPTIONS.map((item) => (
-                      <label
-                        key={item}
-                        className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-[11px] cursor-pointer ${
-                          complianceItems[item]
-                            ? 'bg-indigo-50 border-indigo-200 text-indigo-800 font-semibold'
-                            : 'bg-slate-50 border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(complianceItems[item])}
-                          onChange={(e) =>
-                            setComplianceItems((p) => ({...p, [item]: e.target.checked}))
-                          }
-                          className="rounded border-slate-300 text-indigo-600"
-                        />
-                        <span>{item}</span>
-                      </label>
-                    ))}
-                  </div>
-                  <textarea
-                    rows={2}
-                    value={complianceNotes}
-                    onChange={(e) => setComplianceNotes(e.target.value)}
-                    placeholder="Client-specific compliance & schedule instructions..."
-                    className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl bg-white"
-                  />
                 </div>
               </div>
             </section>
@@ -2080,7 +2341,8 @@ export function AddRequirementModal({
                 <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 space-y-1.5">
                   <div className="font-bold text-slate-900 mb-1">Client &amp; Job Info</div>
                   <div><span className="text-slate-500">Title: </span><strong>{title || 'Senior Java Developer'}</strong></div>
-                  <div><span className="text-slate-500">Client: </span>{selectedClient?.companyName || '—'}</div>
+                  <div><span className="text-slate-500">Client: </span>{selectedClient?.companyName || '—'} {selectedClient?.clientCode ? `(${selectedClient.clientCode})` : ''}{!sendClientToRecruiter && <span className="ml-1 text-[10px] font-semibold text-amber-700">· Hidden from Recruiter</span>}</div>
+                  <div><span className="text-slate-500">Primary Contact: </span>{clientContact ? `${clientContact.name}${clientContact.designation && clientContact.designation !== '—' ? ` · ${clientContact.designation}` : ''}` : '—'}{!sendClientToRecruiter && <span className="ml-1 text-[10px] font-semibold text-amber-700">· Not sent</span>}</div>
                   <div><span className="text-slate-500">Job ID: </span><span className="font-mono">{jobCode}</span></div>
                   <div><span className="text-slate-500">Openings / Priority: </span>{openings} · {priority}</div>
                   <div><span className="text-slate-500">Experience: </span>{minExp}–{maxExp} yrs</div>
@@ -2095,13 +2357,17 @@ export function AddRequirementModal({
                 </div>
                 <div className="bg-slate-50 border border-slate-100 rounded-xl p-4 space-y-1.5">
                   <div className="font-bold text-slate-900 mb-1">Commercial &amp; Manager Approval</div>
-                  <div><span className="text-slate-500">Bill / Pay Rate: </span><strong className="font-mono text-blue-700">{billRate}</strong> / <span className="font-mono">{payRate}</span></div>
-                  <div><span className="text-slate-500">Est. Margin: </span><strong className="text-teal-700 font-mono">${marginEst}/hr</strong></div>
+                  {isRecruiter ? (
+                    <div><span className="text-slate-500">Target Pay Rate: </span><span className="font-mono">{payRate}</span></div>
+                  ) : (
+                    <>
+                      <div><span className="text-slate-500">Bill / Pay Rate: </span><strong className="font-mono text-blue-700">{billRate}</strong> / <span className="font-mono">{payRate}</span></div>
+                      <div><span className="text-slate-500">Est. Margin: </span><strong className="text-teal-700 font-mono">${marginEst}/hr</strong></div>
+                    </>
+                  )}
                   <div><span className="text-slate-500">Approval Status: </span><strong>{managerApprovalStatus}</strong></div>
                   <div><span className="text-slate-500">Assigned Recruiter: </span>{selectedRecruiter ? `${selectedRecruiter.name} (${selectedRecruiter.id})` : 'Unassigned'}</div>
                   <div><span className="text-slate-500">Approval Date &amp; Time: </span><span className="font-mono">{approvalDateTime}</span></div>
-                  <div><span className="text-slate-500">Compliance Items: </span>{complianceCheckedCount} / {COMPLIANCE_OPTIONS.length}</div>
-                  <div><span className="text-slate-500">Job Info Checklist: </span>{jobCheckedCount} / {JOB_VERIFICATION_CHECKLIST.length}</div>
                 </div>
               </div>
 

@@ -513,6 +513,7 @@ const initialState = (): PersistedState => ({
 interface AtsContextValue extends PersistedState {
   currentUser: RoleAccount | null;
   selectedCandidateId: string | null;
+  activeSearchJobId: string | null;
   toasts: ToastItem[];
   loginAsRole: (roleId: string) => void;
   loginWithCredentials: (
@@ -522,6 +523,8 @@ interface AtsContextValue extends PersistedState {
   ) => {ok: boolean; error?: string; requireMfa?: boolean};
   logout: () => void;
   setActiveSection: (section: AnySectionId) => void;
+  setActiveSearchJobId: (jobIdOrCode: string | null) => void;
+  launchSearchForJob: (jobIdOrCode: string) => void;
   openCandidateModal: (candidateId: string, deductCreditBoard?: JobBoardKey) => void;
   closeCandidateModal: () => void;
   notify: (message: string, tone?: 'info' | 'success' | 'warning') => void;
@@ -907,6 +910,7 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
   });
 
   const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
+  const [activeSearchJobId, setActiveSearchJobId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   useEffect(() => {
@@ -1414,6 +1418,11 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
   const setActiveSection = (section: AnySectionId) =>
     setState((prev) => ({...prev, activeSection: section}));
 
+  const launchSearchForJob = (jobIdOrCode: string) => {
+    setActiveSearchJobId(jobIdOrCode);
+    setState((prev) => ({...prev, activeSection: 'dice-search'}));
+  };
+
   const openCandidateModal = (candidateId: string, deductCreditBoard?: JobBoardKey) => {
     setSelectedCandidateId(candidateId);
     setState((prev) => {
@@ -1651,7 +1660,7 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
       notifications: appendNotification(
         prev,
         `New Job Requirement: ${req.code}`,
-        `${req.title} at ${req.client} (${req.location}) is ${req.status === 'Open' ? 'open for sourcing' : 'pending approval'}.`,
+        `${req.title} at ${req.sendClientToRecruiter === false ? 'Confidential Client' : req.client} (${req.location}) is ${req.status === 'Open' ? 'open for sourcing' : 'pending approval'}.`,
         'sales',
         'my-requirements'
       ),
@@ -1702,7 +1711,7 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
         notifications: appendNotification(
           prev,
           `Approved & Synced: ${target.code}`,
-          `${target.title} (${target.client}) is now Open in Recruitment My Jobs.`,
+          `${target.title} (${target.sendClientToRecruiter === false ? 'Confidential Client' : target.client}) is now Open in Recruitment My Jobs.`,
           'sales',
           'my-requirements'
         ),
@@ -2779,32 +2788,302 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
     notify('Converted lead into Client Account & Contact', 'success');
   };
 
-  // Clients CRUD
+  // Helpers for automatic Client Account <-> Contact Management sync
+  const FREE_EMAIL_DOMAINS = new Set([
+    'gmail.com',
+    'yahoo.com',
+    'outlook.com',
+    'hotmail.com',
+    'icloud.com',
+    'protonmail.com',
+    'live.com',
+  ]);
+
+  const extractNormalizedDomain = (raw?: string): string => {
+    if (!raw) return '';
+    const value = raw.trim().toLowerCase();
+    if (!value) return '';
+    try {
+      if (value.includes('@')) {
+        const domain = value.split('@')[1]?.trim() || '';
+        return FREE_EMAIL_DOMAINS.has(domain) ? '' : domain.replace(/^www\./, '');
+      }
+      const withProto = value.startsWith('http') ? value : `https://${value}`;
+      const hostname = new URL(withProto).hostname.toLowerCase().replace(/^www\./, '');
+      return FREE_EMAIL_DOMAINS.has(hostname) ? '' : hostname;
+    } catch {
+      return '';
+    }
+  };
+
+  const clientBelongsToContact = (
+    contact: ClientContact,
+    clientId: string,
+    clientCode?: string,
+    companyName?: string
+  ): boolean => {
+    if (contact.clientId && contact.clientId === clientId) return true;
+    if (clientCode && contact.clientCode && contact.clientCode === clientCode) return true;
+    if (companyName && contact.company.toLowerCase() === companyName.toLowerCase()) return true;
+    return false;
+  };
+
+  // Clients CRUD with Automatic Contact Management Synchronization
   const addClient = (client: ClientAccount) => {
-    setState((prev) => ({
-      ...prev,
-      clients: [client, ...prev.clients],
-      auditLogs: appendAudit(prev, 'Client Management', 'Created', client.companyName),
-    }));
-    notify(`Client account created: ${client.companyName}`, 'success');
+    const today = new Date().toISOString().slice(0, 10);
+    const clientCode = client.clientCode || `CLT-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
+    const normalizedClient: ClientAccount = {...client, clientCode};
+    const websiteDomain = extractNormalizedDomain(normalizedClient.website);
+    const emailDomain = extractNormalizedDomain(normalizedClient.email);
+
+    setState((prev) => {
+      // Prevent duplicate company records using Client ID and company domain checks
+      const existingCompanyContactIndex = prev.contacts.findIndex((ct) => {
+        if (!ct.isCompanyRecord) return false;
+        if (ct.clientId === normalizedClient.id) return true;
+        if (ct.clientCode && ct.clientCode === clientCode) return true;
+        if (ct.company.toLowerCase() === normalizedClient.companyName.toLowerCase()) return true;
+        const ctWebDomain = extractNormalizedDomain(ct.website);
+        const ctEmailDomain = extractNormalizedDomain(ct.companyEmail || ct.email);
+        if (websiteDomain && (ctWebDomain === websiteDomain || ctEmailDomain === websiteDomain)) {
+          return true;
+        }
+        if (emailDomain && (ctWebDomain === emailDomain || ctEmailDomain === emailDomain)) {
+          return true;
+        }
+        return false;
+      });
+
+      const companySyncFields: Partial<ClientContact> = {
+        clientId: normalizedClient.id,
+        clientCode,
+        isCompanyRecord: true,
+        name: normalizedClient.companyName,
+        title: 'Company Account',
+        company: normalizedClient.companyName,
+        industry: normalizedClient.industry,
+        clientType: normalizedClient.clientType || normalizedClient.tier,
+        email: normalizedClient.email,
+        companyEmail: normalizedClient.email,
+        phone: normalizedClient.companyPhone || '',
+        companyPhone: normalizedClient.companyPhone || '',
+        website: normalizedClient.website || '',
+        linkedInUrl: normalizedClient.companyLinkedIn || '',
+        companyLinkedIn: normalizedClient.companyLinkedIn || '',
+        location: [normalizedClient.city, normalizedClient.state, normalizedClient.country]
+          .filter(Boolean)
+          .join(', '),
+        status: normalizedClient.status || 'Active',
+        archived: false,
+        archivedAt: undefined,
+        owner: normalizedClient.assignedSalesManager || normalizedClient.owner,
+        lastContacted: today,
+      };
+
+      let nextContacts: ClientContact[];
+      let syncNote = '';
+      if (existingCompanyContactIndex >= 0) {
+        nextContacts = prev.contacts.map((ct, idx) =>
+          idx === existingCompanyContactIndex
+            ? {
+                ...ct,
+                ...companySyncFields,
+                history: [
+                  {
+                    id: `ch-${Date.now()}`,
+                    text: `Auto-synced from Client Account (${clientCode}) — duplicate prevented`,
+                    by: currentUser?.name || 'System Sync',
+                    at: new Date().toLocaleString(),
+                  },
+                  ...(ct.history || []),
+                ],
+              }
+            : ct
+        );
+        syncNote = `Updated existing contact record for ${normalizedClient.companyName} (${clientCode})`;
+      } else {
+        const syncedCompanyContact: ClientContact = {
+          id: `ct-co-${normalizedClient.id}`,
+          contactCode: clientCode,
+          roleType: 'Hiring Manager',
+          pocPriority: 'Primary',
+          primaryContact: true,
+          decisionMaker: false,
+          notes:
+            normalizedClient.notes ||
+            `Automatically synchronized from Client Account ${clientCode}.`,
+          history: [
+            {
+              id: `ch-${Date.now()}`,
+              text: `Auto-created from Client Account (${clientCode})`,
+              by: currentUser?.name || 'System Sync',
+              at: new Date().toLocaleString(),
+            },
+          ],
+          communicationHistory: [],
+          meetingHistory: [],
+          ...(companySyncFields as Omit<
+            ClientContact,
+            | 'id'
+            | 'contactCode'
+            | 'roleType'
+            | 'pocPriority'
+            | 'primaryContact'
+            | 'decisionMaker'
+            | 'notes'
+            | 'history'
+            | 'communicationHistory'
+            | 'meetingHistory'
+          >),
+        };
+        nextContacts = [syncedCompanyContact, ...prev.contacts];
+        syncNote = `Auto-synced company contact for ${normalizedClient.companyName} (${clientCode})`;
+      }
+
+      return {
+        ...prev,
+        clients: [normalizedClient, ...prev.clients],
+        contacts: nextContacts,
+        auditLogs: [
+          {
+            id: `aud-${Date.now()}-sync`,
+            module: 'Contact Management',
+            action: existingCompanyContactIndex >= 0 ? 'Updated' : 'Created',
+            recordLabel: syncNote,
+            actor: currentUser?.name || 'System Sync',
+            timestamp: `${today} ${nowTime()}`,
+          },
+          ...appendAudit(prev, 'Client Management', 'Created', `${normalizedClient.companyName} (${clientCode})`),
+        ],
+      };
+    });
+    notify(`Client account created & synced to Contact Management: ${normalizedClient.companyName}`, 'success');
   };
 
   const updateClient = (id: string, patch: Partial<ClientAccount>) => {
-    setState((prev) => ({
-      ...prev,
-      clients: prev.clients.map((c) => (c.id === id ? {...c, ...patch} : c)),
-      auditLogs: appendAudit(prev, 'Client Management', 'Updated', patch.companyName || id),
-    }));
-    notify('Client updated', 'success');
+    setState((prev) => {
+      const existing = prev.clients.find((c) => c.id === id);
+      if (!existing) return prev;
+      const updated: ClientAccount = {...existing, ...patch};
+      const ts = new Date().toLocaleString();
+      const actor = currentUser?.name || 'System Sync';
+
+      const nextContacts = prev.contacts.map((ct) => {
+        if (!clientBelongsToContact(ct, id, existing.clientCode, existing.companyName)) {
+          return ct;
+        }
+        const statusSynced =
+          patch.status !== undefined ? patch.status : ct.status;
+
+        if (ct.isCompanyRecord) {
+          return {
+            ...ct,
+            clientId: updated.id,
+            clientCode: updated.clientCode || ct.clientCode,
+            name: updated.companyName,
+            company: updated.companyName,
+            industry: updated.industry,
+            clientType: updated.clientType || updated.tier,
+            email: updated.email,
+            companyEmail: updated.email,
+            phone: updated.companyPhone ?? ct.phone,
+            companyPhone: updated.companyPhone ?? ct.companyPhone,
+            website: updated.website ?? ct.website,
+            linkedInUrl: updated.companyLinkedIn ?? ct.linkedInUrl,
+            companyLinkedIn: updated.companyLinkedIn ?? ct.companyLinkedIn,
+            status: statusSynced,
+            owner: updated.assignedSalesManager || updated.owner,
+            history: [
+              {
+                id: `ch-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                text: `Synced updates from Client Account (${updated.clientCode || updated.id})${
+                  patch.status ? ` · Status: ${patch.status}` : ''
+                }`,
+                by: actor,
+                at: ts,
+              },
+              ...(ct.history || []),
+            ],
+          };
+        }
+
+        // Individual POC linked to this client: keep company metadata and deactivation status in sync
+        return {
+          ...ct,
+          clientId: updated.id,
+          clientCode: updated.clientCode || ct.clientCode,
+          company: updated.companyName,
+          industry: updated.industry,
+          clientType: updated.clientType || updated.tier,
+          companyEmail: updated.email,
+          companyPhone: updated.companyPhone ?? ct.companyPhone,
+          website: updated.website ?? ct.website,
+          companyLinkedIn: updated.companyLinkedIn ?? ct.companyLinkedIn,
+          status:
+            patch.status === 'Inactive'
+              ? 'Inactive'
+              : patch.status === 'Active' && ct.status === 'Inactive'
+              ? 'Active'
+              : ct.status,
+        };
+      });
+
+      return {
+        ...prev,
+        clients: prev.clients.map((c) => (c.id === id ? updated : c)),
+        contacts: nextContacts,
+        auditLogs: appendAudit(
+          prev,
+          'Client Management',
+          'Updated',
+          `${updated.companyName} (${updated.clientCode || id}) synced to Contact Management`
+        ),
+      };
+    });
+    notify('Client updated & synced to Contact Management', 'success');
   };
 
   const deleteClient = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      clients: prev.clients.filter((c) => c.id !== id),
-      auditLogs: appendAudit(prev, 'Client Management', 'Deleted', id),
-    }));
-    notify('Client removed', 'warning');
+    const today = new Date().toISOString().slice(0, 10);
+    setState((prev) => {
+      const target = prev.clients.find((c) => c.id === id);
+      if (!target) return prev;
+
+      // Never delete contact history when deleting a client — archive instead
+      const nextContacts = prev.contacts.map((ct) => {
+        if (!clientBelongsToContact(ct, id, target.clientCode, target.companyName)) {
+          return ct;
+        }
+        return {
+          ...ct,
+          status: 'Archived' as const,
+          archived: true,
+          archivedAt: today,
+          history: [
+            {
+              id: `ch-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+              text: `Client account "${target.companyName}" (${target.clientCode || id}) deleted — contact record archived to preserve history`,
+              by: currentUser?.name || 'System Sync',
+              at: new Date().toLocaleString(),
+            },
+            ...(ct.history || []),
+          ],
+        };
+      });
+
+      return {
+        ...prev,
+        clients: prev.clients.filter((c) => c.id !== id),
+        contacts: nextContacts,
+        auditLogs: appendAudit(
+          prev,
+          'Client Management',
+          'Deleted',
+          `${target.companyName} removed — linked contacts archived`
+        ),
+      };
+    });
+    notify('Client removed — linked contact history archived and preserved', 'warning');
   };
 
   // Contacts CRUD
@@ -5511,7 +5790,7 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
             jobId: job.id,
             jobCode: job.code,
             jobTitle: job.title,
-            clientName: job.client,
+            clientName: job.sendClientToRecruiter === false ? 'Confidential Client' : job.client,
             recruitmentManager: 'Recruitment Manager',
             teamLeadId: tl.id,
             teamLeadName: tl.name,
@@ -5774,11 +6053,14 @@ export function AtsProvider({children}: {children: React.ReactNode}) {
         ...state,
         currentUser,
         selectedCandidateId,
+        activeSearchJobId,
         toasts,
         loginAsRole,
         loginWithCredentials,
         logout,
         setActiveSection,
+        setActiveSearchJobId,
+        launchSearchForJob,
         openCandidateModal,
         closeCandidateModal,
         notify,

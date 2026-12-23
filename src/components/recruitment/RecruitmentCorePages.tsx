@@ -58,8 +58,12 @@ export function MyRequirementsPage() {
     addRequirement,
     approveAndSyncRequirement,
     setActiveSection,
+    launchSearchForJob,
     currentUser,
   } = useAts();
+  const isRecruiter =
+    currentUser?.id === 'recruiter' ||
+    currentUser?.role?.trim().toLowerCase() === 'recruiter';
   const [search, setSearch] = useState('');
   const [tab, setTab] = useState<
     'all' | 'new' | 'in_progress' | 'submitted' | 'on_hold' | 'closed'
@@ -101,16 +105,18 @@ export function MyRequirementsPage() {
       if (priorityFilter !== 'All' && r.priority !== priorityFilter) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
+        const clientSearchable =
+          isRecruiter && r.sendClientToRecruiter === false ? '' : r.client.toLowerCase();
         return (
           r.title.toLowerCase().includes(q) ||
-          r.client.toLowerCase().includes(q) ||
+          clientSearchable.includes(q) ||
           r.code.toLowerCase().includes(q) ||
           r.primarySkills.join(' ').toLowerCase().includes(q)
         );
       }
       return true;
     });
-  }, [visibleRequirements, tab, statusFilter, priorityFilter, search]);
+  }, [visibleRequirements, tab, statusFilter, priorityFilter, search, isRecruiter]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -336,13 +342,15 @@ export function MyRequirementsPage() {
                     </div>
                   </td>
                   <td className="py-3.5 px-4">
-                    <div className="font-medium text-slate-800">{r.client}</div>
+                    <div className="font-medium text-slate-800">
+                      {isRecruiter && r.sendClientToRecruiter === false ? 'Confidential Client' : r.client}
+                    </div>
                     <div className="text-[11px] text-slate-400">{r.accountManager}</div>
                   </td>
                   <td className="py-3.5 px-4 text-slate-600">
                     <div>{r.employmentType}</div>
                     <div className="text-[11px] text-slate-400 font-mono">
-                      {r.billRate} / {r.payRate}
+                      {isRecruiter ? r.payRate : `${r.billRate} / ${r.payRate}`}
                     </div>
                   </td>
                   <td className="py-3.5 px-4">
@@ -378,7 +386,7 @@ export function MyRequirementsPage() {
                     ) : (
                       <button
                         type="button"
-                        onClick={() => setActiveSection('dice-search')}
+                        onClick={() => launchSearchForJob(r.id)}
                         className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-semibold hover:bg-indigo-100"
                       >
                         Search Dice →
@@ -1446,6 +1454,9 @@ export function SubmissionsPage() {
     notify,
     currentUser,
   } = useAts();
+  const isRecruiter =
+    currentUser?.id === 'recruiter' ||
+    currentUser?.role?.trim().toLowerCase() === 'recruiter';
   const [modalOpen, setModalOpen] = useState(false);
   const [selectedSubmissionId, setSelectedSubmissionId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -1588,17 +1599,19 @@ export function SubmissionsPage() {
             onClick={() =>
               exportCsv(
                 'sages-submissions.csv',
-                filtered.map((s) => ({
-                  SubmissionID: s.submissionCode || s.id,
-                  Candidate: s.candidateName,
-                  JobTitle: s.reqTitle,
-                  Sales: s.client,
-                  Recruiter: s.recruiter,
-                  SubmittedDate: s.submittedAt,
-                  PayRate: s.payRate,
-                  BillRate: s.billRate,
-                  Status: s.status,
-                }))
+                filtered.map((s) => {
+                  const baseRow = {
+                    SubmissionID: s.submissionCode || s.id,
+                    Candidate: s.candidateName,
+                    JobTitle: s.reqTitle,
+                    Sales: s.client,
+                    Recruiter: s.recruiter,
+                    SubmittedDate: s.submittedAt,
+                    PayRate: s.payRate,
+                    Status: s.status,
+                  };
+                  return isRecruiter ? baseRow : {...baseRow, BillRate: s.billRate};
+                })
               )
             }
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-white border border-slate-200 text-slate-700 rounded-xl hover:bg-slate-50 whitespace-nowrap"
@@ -1744,7 +1757,7 @@ export function SubmissionsPage() {
               <th className="py-3.5 px-4">Sales</th>
               <th className="py-3.5 px-4">Recruiter</th>
               <th className="py-3.5 px-4">Submitted Date</th>
-              <th className="py-3.5 px-4">Pay / Bill Rate</th>
+              <th className="py-3.5 px-4">{isRecruiter ? 'Pay Rate' : 'Pay / Bill Rate'}</th>
               <th className="py-3.5 px-4">Current Status</th>
               <th className="py-3.5 px-4">Last Updated</th>
               <th className="py-3.5 px-5 text-right">Actions</th>
@@ -1781,8 +1794,12 @@ export function SubmissionsPage() {
                   </td>
                   <td className="py-3.5 px-4 font-mono tabular-nums whitespace-nowrap">
                     <span className="text-slate-700">{s.payRate}</span>
-                    <span className="text-slate-300 mx-1">/</span>
-                    <span className="font-bold text-indigo-600">{s.billRate}</span>
+                    {!isRecruiter && (
+                      <>
+                        <span className="text-slate-300 mx-1">/</span>
+                        <span className="font-bold text-indigo-600">{s.billRate}</span>
+                      </>
+                    )}
                   </td>
                   <td className="py-3.5 px-4">
                     <span

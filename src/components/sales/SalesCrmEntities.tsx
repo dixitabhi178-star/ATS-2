@@ -1,13 +1,19 @@
 import React, {useMemo, useState} from 'react';
 import {
+  Archive,
   ArrowRightCircle,
   BarChart3,
   Briefcase,
+  Building2,
   CheckCircle2,
   Eye,
   FileSpreadsheet,
   Filter,
+  Globe,
+  Linkedin,
+  Mail,
   Pencil,
+  Phone,
   Plus,
   Printer,
   RefreshCw,
@@ -38,6 +44,8 @@ import {
   MiniKpiRow,
   PaginationBar,
 } from './SalesShared';
+import {ClientAccountFormView} from './ClientAccountFormView';
+import {ClientAccountDetailView} from './ClientAccountDetailView';
 
 const PAGE_SIZE = 8;
 
@@ -83,6 +91,8 @@ const CLIENT_TIERS: ClientAccount['tier'][] = [
 
 const MSA_STATUSES: ClientAccount['msaStatus'][] = [
   'Signed',
+  'Pending',
+  'Not Required',
   'In Review',
   'Draft',
 ];
@@ -90,6 +100,8 @@ const MSA_STATUSES: ClientAccount['msaStatus'][] = [
 const CLIENT_STATUSES: NonNullable<ClientAccount['status']>[] = [
   'Active',
   'Onboarding',
+  'Prospect',
+  'On Hold',
   'Inactive',
 ];
 
@@ -713,560 +725,470 @@ export function LeadManagementPage() {
  * 2. CLIENT MANAGEMENT
  * ===================================================================== */
 export function ClientManagementPage() {
-  const {clients, currentUser, addClient, updateClient, deleteClient, addAuditLog} =
-    useAts();
+  const {clients, requirements, contacts, currentUser, deleteClient, addAuditLog} = useAts();
 
   const canDelete = currentUser?.tier !== 'Individual Contributor';
 
+  const [mode, setMode] = useState<'list' | 'create' | 'edit' | 'detail'>('list');
+  const [activeClientId, setActiveClientId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
   const [tierFilter, setTierFilter] = useState('All');
-  const [sortBy, setSortBy] = useState('rev_desc');
+  const [sortBy, setSortBy] = useState('recent');
   const [page, setPage] = useState(1);
   const [auditOpen, setAuditOpen] = useState(false);
-  const [detailId, setDetailId] = useState<string | null>(null);
-  const [formOpen, setFormOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
 
-  const emptyForm = {
-    companyName: '',
-    industry: 'Technology',
-    tier: 'Enterprise' as ClientAccount['tier'],
-    status: 'Active' as NonNullable<ClientAccount['status']>,
-    primaryContact: '',
-    email: '',
-    website: '',
-    city: '',
-    state: '',
-    paymentTerms: 'Net 30',
-    msaStatus: 'In Review' as ClientAccount['msaStatus'],
-    msaFile: '',
-    totalRevenueYtd: '0',
-    notes: '',
-  };
-
-  const [form, setForm] = useState(emptyForm);
-
-  const detailItem = useMemo(
-    () => clients.find((c) => c.id === detailId) || null,
-    [clients, detailId]
+  const activeClient = useMemo(
+    () => clients.find((c) => c.id === activeClientId) || null,
+    [clients, activeClientId]
   );
+
+  const openJobsByClient = useMemo(() => {
+    const map = new Map<string, number>();
+    requirements.forEach((r) => {
+      if (r.status !== 'Closed') {
+        const key = r.client.toLowerCase();
+        map.set(key, (map.get(key) || 0) + 1);
+      }
+    });
+    return map;
+  }, [requirements]);
+
+  const pocCountByClient = useMemo(() => {
+    const map = new Map<string, number>();
+    contacts.forEach((c) => {
+      const key = c.company.toLowerCase();
+      map.set(key, (map.get(key) || 0) + 1);
+    });
+    return map;
+  }, [contacts]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return clients
       .filter((c) => (tierFilter === 'All' ? true : c.tier === tierFilter))
+      .filter((c) => (statusFilter === 'All' ? true : (c.status || 'Active') === statusFilter))
       .filter((c) => {
         if (!q) return true;
         return [
           c.clientCode,
           c.companyName,
           c.industry,
+          c.clientType,
           c.primaryContact,
           c.email,
+          c.city,
+          c.state,
+          c.country,
           c.msaStatus,
           c.owner,
+          c.assignedSalesManager,
+          c.assignedSalesTeamLead,
         ]
           .filter(Boolean)
           .some((v) => String(v).toLowerCase().includes(q));
       })
       .sort((a, b) => {
         if (sortBy === 'rev_desc') return (b.totalRevenueYtd || 0) - (a.totalRevenueYtd || 0);
-        if (sortBy === 'reqs_desc') return (b.activeReqs || 0) - (a.activeReqs || 0);
-        return a.companyName.localeCompare(b.companyName);
+        if (sortBy === 'reqs_desc') {
+          const ar = openJobsByClient.get(a.companyName.toLowerCase()) ?? a.activeReqs ?? 0;
+          const br = openJobsByClient.get(b.companyName.toLowerCase()) ?? b.activeReqs ?? 0;
+          return br - ar;
+        }
+        if (sortBy === 'company') return a.companyName.localeCompare(b.companyName);
+        return (b.createdAt || '').localeCompare(a.createdAt || '');
       });
-  }, [clients, search, tierFilter, sortBy]);
+  }, [clients, search, tierFilter, statusFilter, sortBy, openJobsByClient]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
-  const openCreate = () => {
-    setEditingId(null);
-    setForm(emptyForm);
-    setFormOpen(true);
-  };
+  // --- Full Add / Edit Client Account Form ---
+  if (mode === 'create' || (mode === 'edit' && activeClient)) {
+    return (
+      <ClientAccountFormView
+        editingClient={mode === 'edit' ? activeClient : null}
+        onCancel={() => {
+          if (mode === 'edit' && activeClient) {
+            setMode('detail');
+          } else {
+            setMode('list');
+          }
+        }}
+        onSaved={(savedId) => {
+          setActiveClientId(savedId);
+          setMode('detail');
+        }}
+      />
+    );
+  }
 
-  const openEdit = (cl: ClientAccount) => {
-    setEditingId(cl.id);
-    setForm({
-      companyName: cl.companyName,
-      industry: cl.industry,
-      tier: cl.tier,
-      status: cl.status || 'Active',
-      primaryContact: cl.primaryContact,
-      email: cl.email,
-      website: cl.website || '',
-      city: cl.city || '',
-      state: cl.state || '',
-      paymentTerms: cl.paymentTerms,
-      msaStatus: cl.msaStatus,
-      msaFile: cl.msaFile,
-      totalRevenueYtd: String(cl.totalRevenueYtd || 0),
-      notes: cl.notes || '',
-    });
-    setFormOpen(true);
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const rev = Number(form.totalRevenueYtd) || 0;
-    const msaFile =
-      form.msaFile.trim() || `${form.companyName.trim().replace(/\s+/g, '_')}_MSA.pdf`;
-
-    if (editingId) {
-      updateClient(editingId, {
-        companyName: form.companyName.trim(),
-        industry: form.industry.trim(),
-        tier: form.tier,
-        status: form.status,
-        primaryContact: form.primaryContact.trim(),
-        email: form.email.trim(),
-        website: form.website.trim(),
-        city: form.city.trim(),
-        state: form.state.trim(),
-        paymentTerms: form.paymentTerms.trim() || 'Net 30',
-        msaStatus: form.msaStatus,
-        msaFile,
-        totalRevenueYtd: rev,
-        notes: form.notes.trim(),
-      });
-    } else {
-      addClient({
-        id: `cl-${Date.now()}`,
-        clientCode: `CL-${Math.floor(1000 + Math.random() * 9000)}`,
-        companyName: form.companyName.trim(),
-        industry: form.industry.trim() || 'Technology',
-        tier: form.tier,
-        status: form.status,
-        primaryContact: form.primaryContact.trim() || 'Account Contact',
-        email: form.email.trim(),
-        website: form.website.trim(),
-        city: form.city.trim(),
-        state: form.state.trim(),
-        msaStatus: form.msaStatus,
-        msaFile,
-        activeReqs: 0,
-        totalRevenueYtd: rev,
-        paymentTerms: form.paymentTerms.trim() || 'Net 30',
-        owner: currentUser?.name || 'Sales Executive',
-        notes: form.notes.trim(),
-        documents: [
-          {
-            id: `doc-${Date.now()}`,
-            name: msaFile,
-            type: 'PDF',
-            uploadedAt: new Date().toISOString().slice(0, 10),
-          },
-        ],
-        activityHistory: [
-          {
-            id: `act-${Date.now()}`,
-            text: 'Client account onboarded',
-            by: currentUser?.name || 'Sales Executive',
-            at: new Date().toLocaleDateString(),
-          },
-        ],
-      });
-    }
-    setFormOpen(false);
-    setEditingId(null);
-  };
+  // --- Full 12-Section Client Account Management Workspace ---
+  if (mode === 'detail' && activeClient) {
+    return (
+      <ClientAccountDetailView
+        client={activeClient}
+        onBack={() => {
+          setMode('list');
+          setActiveClientId(null);
+        }}
+        onEdit={() => setMode('edit')}
+      />
+    );
+  }
 
   const totalRevenue = clients.reduce((s, c) => s + (c.totalRevenueYtd || 0), 0);
   const signedMsas = clients.filter((c) => c.msaStatus === 'Signed').length;
   const activeClients = clients.filter((c) => (c.status || 'Active') !== 'Inactive').length;
+  const totalOpenJobs = clients.reduce(
+    (s, c) => s + (openJobsByClient.get(c.companyName.toLowerCase()) ?? c.activeReqs ?? 0),
+    0
+  );
+
+  const toneForStatus = (st?: string) => {
+    const s = (st || '').toLowerCase();
+    if (['active', 'signed'].includes(s)) return 'text-[#6EE7B7]';
+    if (['pending', 'onboarding', 'in review', 'prospect', 'on hold'].includes(s)) {
+      return 'text-[#FCD34D]';
+    }
+    if (['inactive'].includes(s)) return 'text-[#FDA4AF]';
+    return 'text-[#D4B475]';
+  };
 
   return (
-    <div className="space-y-5">
-      <PageHeader
-        meta={`${clients.length} client accounts · ${moneyFmt(totalRevenue)} revenue YTD`}
-        title="Client Management"
-        subtitle="Enterprise accounts synced directly with Recruitment's Client Database, MSA records, and requisitions."
-        action={
+    <div className="bg-[#0E1117] text-[#F3F0E8] rounded-2xl border border-[#D4B475]/20 overflow-hidden">
+      {/* Header */}
+      <div className="px-6 sm:px-8 py-6 border-b border-white/[0.08] bg-[#131720] flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-xs font-mono text-[#D4B475] mb-1.5 tabular-nums">
+            {clients.length} client accounts · {activeClients} active · {moneyFmt(totalRevenue)} revenue YTD
+          </div>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[#F3F0E8]">
+            Client Management
+          </h1>
+          <p className="text-xs sm:text-[13px] text-[#9AA0AE] mt-1">
+            Company profiles, multiple POCs, account ownership, job openings, recruiter assignments, placements, documents, and audit logs.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
-            onClick={openCreate}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-700"
+            onClick={() => setAuditOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#D5D8DF] border border-white/[0.14] rounded-lg hover:bg-white/[0.06] transition-colors whitespace-nowrap"
           >
-            <Plus className="w-3.5 h-3.5" /> Add Client
+            <ShieldCheck className="w-3.5 h-3.5 text-[#D4B475]" /> Audit Logs
           </button>
-        }
-      />
-
-      <MiniKpiRow
-        items={[
-          {label: 'Total Clients', value: clients.length},
-          {label: 'Active Accounts', value: activeClients, tone: 'emerald'},
-          {label: 'Signed MSAs', value: signedMsas, tone: 'indigo'},
-          {label: 'Revenue YTD', value: moneyFmt(totalRevenue), tone: 'emerald'},
-        ]}
-      />
-
-      <CrmToolbar
-        search={search}
-        onSearch={(v) => {
-          setSearch(v);
-          setPage(1);
-        }}
-        placeholder="Search client, industry, contact, MSA..."
-        filterLabel="Tiers"
-        filterValue={tierFilter}
-        filterOptions={['All', ...CLIENT_TIERS]}
-        onFilterChange={(v) => {
-          setTierFilter(v);
-          setPage(1);
-        }}
-        sortValue={sortBy}
-        sortOptions={[
-          {value: 'rev_desc', label: 'Revenue (High–Low)'},
-          {value: 'reqs_desc', label: 'Active Reqs'},
-          {value: 'company', label: 'Company (A–Z)'},
-        ]}
-        onSortChange={setSortBy}
-        onExportExcel={() => {
-          exportCsv(
-            'client_accounts.csv',
-            filtered.map((c) => ({
-              Code: c.clientCode || c.id,
-              Company: c.companyName,
-              Industry: c.industry,
-              Tier: c.tier,
-              Status: c.status || 'Active',
-              PrimaryContact: c.primaryContact,
-              Email: c.email,
-              MSAStatus: c.msaStatus,
-              PaymentTerms: c.paymentTerms,
-              ActiveReqs: c.activeReqs,
-              RevenueYTD: c.totalRevenueYtd,
-            }))
-          );
-          addAuditLog('Client Management', 'Exported', `${filtered.length} clients exported to CSV`);
-        }}
-        onExportPdf={() => {
-          exportPdfPrint(
-            'Sales CRM — Client Management',
-            ['Client', 'Tier', 'Contact', 'MSA Status', 'Active Reqs', 'Revenue YTD'],
-            filtered.map((c) => [
-              c.companyName,
-              c.tier,
-              c.primaryContact,
-              c.msaStatus,
-              c.activeReqs,
-              moneyFmt(c.totalRevenueYtd),
-            ])
-          );
-        }}
-        onOpenAudit={() => setAuditOpen(true)}
-      />
-
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-              <tr>
-                <th className="py-3 px-5">Client Account</th>
-                <th className="py-3 px-4">Tier & Terms</th>
-                <th className="py-3 px-4">Primary Contact</th>
-                <th className="py-3 px-4">MSA Status</th>
-                <th className="py-3 px-4 text-right">Active Reqs</th>
-                <th className="py-3 px-4 text-right">Revenue YTD</th>
-                <th className="py-3 px-5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {pageItems.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-500">
-                    No clients match your current filters.
-                  </td>
-                </tr>
-              ) : (
-                pageItems.map((cl) => (
-                  <tr key={cl.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-5">
-                      <button
-                        type="button"
-                        onClick={() => setDetailId(cl.id)}
-                        className="font-semibold text-slate-900 hover:text-emerald-700 text-left"
-                      >
-                        {cl.companyName}
-                      </button>
-                      <div className="text-[11px] text-slate-500">
-                        {cl.industry}
-                        {cl.status ? ` · ${cl.status}` : ''}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-slate-700">
-                      <div>{cl.tier}</div>
-                      <div className="text-[11px] text-slate-500">{cl.paymentTerms}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="text-slate-900">{cl.primaryContact}</div>
-                      <div className="text-[11px] font-mono text-slate-500">{cl.email}</div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <StatusText label={cl.msaStatus} tone={statusTone(cl.msaStatus)} />
-                      <div className="text-[11px] font-mono text-slate-500 truncate max-w-[160px]">
-                        {cl.msaFile}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums">
-                      {cl.activeReqs}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-emerald-700">
-                      {moneyFmt(cl.totalRevenueYtd)}
-                    </td>
-                    <td className="py-3 px-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setDetailId(cl.id)}
-                          aria-label={`View ${cl.companyName}`}
-                          className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEdit(cl)}
-                          aria-label={`Edit ${cl.companyName}`}
-                          className="p-1.5 text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 rounded"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => deleteClient(cl.id)}
-                            aria-label={`Delete ${cl.companyName}`}
-                            className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveClientId(null);
+              setMode('create');
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#D4B475] text-[#0E1117] rounded-lg hover:bg-[#E2C68C] transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" /> Add Client Account
+          </button>
         </div>
-        <PaginationBar
-          page={safePage}
-          totalItems={filtered.length}
-          pageSize={PAGE_SIZE}
-          onPageChange={setPage}
-        />
       </div>
 
-      <Modal
-        open={formOpen}
-        onClose={() => setFormOpen(false)}
-        title={editingId ? 'Edit Client Account' : 'Add Client Account'}
-        maxWidth="max-w-xl"
-      >
-        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Company Name *</label>
+      <div className="p-6 sm:p-8 space-y-6">
+        {/* Compact Midnight KPI Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {[
+            {label: 'Total Clients', value: clients.length, accent: 'text-[#F3F0E8]'},
+            {label: 'Active Accounts', value: activeClients, accent: 'text-[#6EE7B7]'},
+            {label: 'Signed MSAs', value: signedMsas, accent: 'text-[#D4B475]'},
+            {label: 'Open Job Openings', value: totalOpenJobs, accent: 'text-[#F3F0E8]'},
+          ].map((k) => (
+            <div
+              key={k.label}
+              className="bg-[#151922] border border-white/[0.08] rounded-xl px-5 py-4"
+            >
+              <div className="text-[11px] font-medium text-[#8C93A3]">{k.label}</div>
+              <div className={`text-2xl font-semibold font-mono tabular-nums mt-1 ${k.accent}`}>
+                {k.value}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Search, Filter & Export Toolbar */}
+        <div className="bg-[#151922] border border-white/[0.08] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
+            <div className="relative flex-1 min-w-[200px] max-w-sm">
+              <Search className="w-3.5 h-3.5 text-[#6B7282] absolute left-3 top-2.5" />
               <input
-                required
-                value={form.companyName}
-                onChange={(e) => setForm({...form, companyName: e.target.value})}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search ID, company, industry, POC, manager..."
+                className="w-full pl-9 pr-3 py-2 text-xs bg-[#10141C] border border-white/[0.10] rounded-lg text-[#F3F0E8] placeholder:text-[#6B7282] focus:outline-none focus:border-[#D4B475]"
               />
             </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Industry</label>
-              <input
-                value={form.industry}
-                onChange={(e) => setForm({...form, industry: e.target.value})}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Account Tier</label>
-              <select
-                value={form.tier}
-                onChange={(e) =>
-                  setForm({...form, tier: e.target.value as ClientAccount['tier']})
-                }
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-              >
-                {CLIENT_TIERS.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Status</label>
-              <select
-                value={form.status}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    status: e.target.value as NonNullable<ClientAccount['status']>,
-                  })
-                }
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-              >
-                {CLIENT_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Primary Contact *</label>
-              <input
-                required
-                value={form.primaryContact}
-                onChange={(e) => setForm({...form, primaryContact: e.target.value})}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Email *</label>
-              <input
-                required
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({...form, email: e.target.value})}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">MSA Status</label>
-              <select
-                value={form.msaStatus}
-                onChange={(e) =>
-                  setForm({...form, msaStatus: e.target.value as ClientAccount['msaStatus']})
-                }
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-              >
-                {MSA_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Payment Terms</label>
-              <input
-                value={form.paymentTerms}
-                onChange={(e) => setForm({...form, paymentTerms: e.target.value})}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                placeholder="Net 30"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Revenue YTD (USD)</label>
-              <input
-                type="number"
-                value={form.totalRevenueYtd}
-                onChange={(e) => setForm({...form, totalRevenueYtd: e.target.value})}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">MSA Document Filename</label>
-              <input
-                value={form.msaFile}
-                onChange={(e) => setForm({...form, msaFile: e.target.value})}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-                placeholder="Client_MSA_2026.pdf"
-              />
-            </div>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter by status"
+              className="px-3 py-2 text-xs bg-[#10141C] border border-white/[0.10] rounded-lg text-[#F3F0E8] focus:outline-none focus:border-[#D4B475]"
+            >
+              <option value="All">All Statuses</option>
+              {CLIENT_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={tierFilter}
+              onChange={(e) => {
+                setTierFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter by tier"
+              className="px-3 py-2 text-xs bg-[#10141C] border border-white/[0.10] rounded-lg text-[#F3F0E8] focus:outline-none focus:border-[#D4B475]"
+            >
+              <option value="All">All Tiers</option>
+              {CLIENT_TIERS.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              aria-label="Sort clients"
+              className="px-3 py-2 text-xs bg-[#10141C] border border-white/[0.10] rounded-lg text-[#F3F0E8] focus:outline-none focus:border-[#D4B475]"
+            >
+              <option value="recent">Newest First</option>
+              <option value="rev_desc">Revenue (High–Low)</option>
+              <option value="reqs_desc">Open Jobs</option>
+              <option value="company">Company (A–Z)</option>
+            </select>
           </div>
-          <div>
-            <label className="block text-slate-600 mb-1 font-medium">Notes</label>
-            <textarea
-              rows={2}
-              value={form.notes}
-              onChange={(e) => setForm({...form, notes: e.target.value})}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
+
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setFormOpen(false)}
-              className="px-4 py-2 border border-slate-200 rounded-lg text-slate-700"
+              onClick={() => {
+                exportCsv(
+                  'client_accounts.csv',
+                  filtered.map((c) => ({
+                    AccountID: c.clientCode || c.id,
+                    Company: c.companyName,
+                    Industry: c.industry,
+                    ClientType: c.clientType || c.tier,
+                    Status: c.status || 'Active',
+                    Priority: c.accountPriority || 'High',
+                    PrimaryContact: c.primaryContact,
+                    Email: c.email,
+                    SalesManager: c.assignedSalesManager || c.owner,
+                    Currency: c.billingCurrency || 'USD',
+                    PaymentTerms: c.paymentTerms,
+                    MSAStatus: c.msaStatus,
+                    RevenueYTD: c.totalRevenueYtd,
+                  }))
+                );
+                addAuditLog(
+                  'Client Management',
+                  'Exported',
+                  `${filtered.length} clients exported to CSV`
+                );
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#D5D8DF] border border-white/[0.12] rounded-lg hover:bg-white/[0.05] whitespace-nowrap"
             >
-              Cancel
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[#D4B475]" /> CSV
             </button>
             <button
-              type="submit"
-              className="px-4 py-2 font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-700"
+              type="button"
+              onClick={() => {
+                exportPdfPrint(
+                  'Client Management — Account Directory',
+                  ['Account ID', 'Client', 'Type', 'Primary POC', 'Sales Manager', 'MSA', 'Terms'],
+                  filtered.map((c) => [
+                    c.clientCode || c.id,
+                    c.companyName,
+                    c.clientType || c.tier,
+                    c.primaryContact,
+                    c.assignedSalesManager || c.owner,
+                    c.msaStatus,
+                    `${c.billingCurrency || 'USD'} / ${c.paymentTerms}`,
+                  ])
+                );
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#D5D8DF] border border-white/[0.12] rounded-lg hover:bg-white/[0.05] whitespace-nowrap"
             >
-              {editingId ? 'Save Changes' : 'Save Client'}
+              <Printer className="w-3.5 h-3.5 text-[#D4B475]" /> PDF
             </button>
           </div>
-        </form>
-      </Modal>
+        </div>
 
-      <CrmDetailModal
-        open={Boolean(detailItem)}
-        onClose={() => setDetailId(null)}
-        title={detailItem?.companyName || 'Client Details'}
-        subtitle={
-          detailItem
-            ? `${detailItem.clientCode || detailItem.id} · ${detailItem.tier} · ${detailItem.msaStatus}`
-            : undefined
-        }
-        fields={
-          detailItem
-            ? [
-                {label: 'Industry', value: detailItem.industry},
-                {label: 'Status', value: detailItem.status || 'Active'},
-                {label: 'Primary Contact', value: detailItem.primaryContact},
-                {label: 'Email', value: detailItem.email},
-                {label: 'Payment Terms', value: detailItem.paymentTerms},
-                {label: 'MSA File', value: detailItem.msaFile},
-                {label: 'Active Reqs', value: detailItem.activeReqs},
-                {label: 'Revenue YTD', value: moneyFmt(detailItem.totalRevenueYtd)},
-                {label: 'Account Owner', value: detailItem.owner},
-              ]
-            : []
-        }
-        notes={detailItem?.notes}
-        onSaveNote={(text) => {
-          if (!detailItem) return;
-          updateClient(detailItem.id, {
-            notes: text,
-            activityHistory: [
-              {
-                id: `act-${Date.now()}`,
-                text: `Note updated: ${text}`,
-                by: currentUser?.name || 'Sales Executive',
-                at: new Date().toLocaleString(),
-              },
-              ...(detailItem.activityHistory || []),
-            ],
-          });
-        }}
-        activities={detailItem?.activityHistory || []}
-        attachments={detailItem?.documents || []}
-        onAddAttachment={(name) => {
-          if (!detailItem) return;
-          updateClient(detailItem.id, {
-            documents: [
-              {
-                id: `doc-${Date.now()}`,
-                name,
-                type: name.split('.').pop()?.toUpperCase() || 'PDF',
-                uploadedAt: new Date().toISOString().slice(0, 10),
-              },
-              ...(detailItem.documents || []),
-            ],
-          });
-        }}
-      />
+        {/* High-Density Client Directory Table */}
+        <div className="bg-[#151922] border border-white/[0.08] rounded-xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-[#11151E] border-b border-white/[0.08] text-[#9AA0AE]">
+                <tr>
+                  <th className="py-3 px-5 font-medium">Client Account</th>
+                  <th className="py-3 px-4 font-medium">POCs & Ownership</th>
+                  <th className="py-3 px-4 font-medium">Commercial & MSA</th>
+                  <th className="py-3 px-4 font-medium">Status & Priority</th>
+                  <th className="py-3 px-4 font-medium text-right">Jobs</th>
+                  <th className="py-3 px-4 font-medium text-right">Revenue YTD</th>
+                  <th className="py-3 px-5 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06]">
+                {pageItems.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 text-center text-[#8C93A3]">
+                      No client accounts match your current filters.
+                    </td>
+                  </tr>
+                ) : (
+                  pageItems.map((cl) => {
+                    const jobCount =
+                      openJobsByClient.get(cl.companyName.toLowerCase()) ?? cl.activeReqs ?? 0;
+                    const pocCount = pocCountByClient.get(cl.companyName.toLowerCase()) || 0;
+                    return (
+                      <tr key={cl.id} className="hover:bg-white/[0.03] transition-colors">
+                        <td className="py-3.5 px-5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveClientId(cl.id);
+                              setMode('detail');
+                            }}
+                            className="font-semibold text-[#F3F0E8] hover:text-[#D4B475] text-left transition-colors"
+                          >
+                            {cl.companyName}
+                          </button>
+                          <div className="text-[11px] text-[#8C93A3] mt-0.5">
+                            <span className="font-mono text-[#D4B475] tabular-nums">
+                              {cl.clientCode || cl.id}
+                            </span>
+                            <span aria-hidden="true"> · </span>
+                            <span>{cl.industry}</span>
+                            {cl.clientType ? ` · ${cl.clientType}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="text-[#F3F0E8]">
+                            {cl.primaryContact}
+                            {pocCount > 1 && (
+                              <span className="text-[11px] text-[#8C93A3]"> +{pocCount - 1} more</span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-[#8C93A3] mt-0.5">
+                            {cl.assignedSalesManager || cl.owner}
+                            {cl.assignedSalesTeamLead ? ` / ${cl.assignedSalesTeamLead}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className={`font-medium ${toneForStatus(cl.msaStatus)}`}>
+                            MSA {cl.msaStatus}
+                          </div>
+                          <div className="text-[11px] font-mono text-[#8C93A3] mt-0.5">
+                            {cl.billingCurrency || 'USD'} · {cl.paymentTerms}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className={`font-medium ${toneForStatus(cl.status || 'Active')}`}>
+                            {cl.status || 'Active'}
+                          </div>
+                          <div className="text-[11px] text-[#8C93A3] mt-0.5">
+                            {cl.accountPriority || 'High'} priority
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums text-[#F3F0E8]">
+                          {jobCount}
+                        </td>
+                        <td className="py-3.5 px-4 text-right font-mono tabular-nums font-semibold text-[#D4B475]">
+                          {moneyFmt(cl.totalRevenueYtd)}
+                        </td>
+                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveClientId(cl.id);
+                                setMode('detail');
+                              }}
+                              aria-label={`Open ${cl.companyName} dashboard`}
+                              className="p-1.5 text-[#9AA0AE] hover:text-[#D4B475] hover:bg-white/[0.06] rounded-lg transition-colors"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveClientId(cl.id);
+                                setMode('edit');
+                              }}
+                              aria-label={`Edit ${cl.companyName}`}
+                              className="p-1.5 text-[#9AA0AE] hover:text-[#F3F0E8] hover:bg-white/[0.06] rounded-lg transition-colors"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => deleteClient(cl.id)}
+                                aria-label={`Delete ${cl.companyName}`}
+                                className="p-1.5 text-[#9AA0AE] hover:text-[#FDA4AF] hover:bg-white/[0.06] rounded-lg transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="border-t border-white/[0.08] px-4 py-3 flex items-center justify-between text-xs text-[#8C93A3]">
+            <span className="tabular-nums">
+              Showing {filtered.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–
+              {Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length} accounts
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1 rounded border border-white/[0.12] text-[#D5D8DF] disabled:opacity-40 hover:bg-white/[0.05]"
+              >
+                Prev
+              </button>
+              <span className="font-mono tabular-nums text-[#F3F0E8]">
+                {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1 rounded border border-white/[0.12] text-[#D5D8DF] disabled:opacity-40 hover:bg-white/[0.05]"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <AuditLogModal open={auditOpen} onClose={() => setAuditOpen(false)} />
     </div>
@@ -1283,60 +1205,148 @@ export function ContactManagementPage() {
     currentUser,
     addContact,
     updateContact,
-    deleteContact,
     addAuditLog,
   } = useAts();
 
-  const canDelete = currentUser?.tier !== 'Individual Contributor';
-
+  const [recordTab, setRecordTab] = useState<'all' | 'companies' | 'pocs' | 'archived'>('all');
   const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
   const [sortBy, setSortBy] = useState('recent');
   const [page, setPage] = useState(1);
   const [auditOpen, setAuditOpen] = useState(false);
-  const [detailId, setDetailId] = useState<string | null>(null);
+  const [viewingClientId, setViewingClientId] = useState<string | null>(null);
+  const [editingClient, setEditingClient] = useState<boolean>(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
-  const emptyForm = {
-    name: '',
-    title: 'Hiring Manager',
-    department: 'Engineering',
-    company: clients[0]?.companyName || '',
-    email: '',
-    phone: '+1 (555) 012-8899',
-    roleType: 'Hiring Manager' as ClientContact['roleType'],
-    decisionMaker: false,
-    notes: '',
+  const clientById = useMemo(() => {
+    const map = new Map<string, ClientAccount>();
+    clients.forEach((c) => map.set(c.id, c));
+    return map;
+  }, [clients]);
+
+  const clientByName = useMemo(() => {
+    const map = new Map<string, ClientAccount>();
+    clients.forEach((c) => map.set(c.companyName.toLowerCase(), c));
+    return map;
+  }, [clients]);
+
+  const resolveLinkedClient = (c: ClientContact): ClientAccount | null => {
+    if (c.clientId && clientById.has(c.clientId)) return clientById.get(c.clientId)!;
+    if (c.clientCode) {
+      const found = clients.find((cl) => cl.clientCode === c.clientCode);
+      if (found) return found;
+    }
+    return clientByName.get(c.company.toLowerCase()) || null;
   };
 
-  const [form, setForm] = useState(emptyForm);
-
-  const detailItem = useMemo(
-    () => contacts.find((c) => c.id === detailId) || null,
-    [contacts, detailId]
+  // Derive normalized company fields (falling back to linked ClientAccount for pre-existing records)
+  const enrichedContacts = useMemo(
+    () =>
+      contacts.map((c) => {
+        const linked = resolveLinkedClient(c);
+        const companyName = c.company || linked?.companyName || c.name;
+        const rawPersonName = (
+          c.name || [c.firstName, c.lastName].filter(Boolean).join(' ')
+        ).trim();
+        const sameAsCompany =
+          rawPersonName.toLowerCase() === companyName.trim().toLowerCase();
+        const contactName = c.isCompanyRecord
+          ? (linked?.primaryContact || '').trim() ||
+            (!sameAsCompany ? rawPersonName : '') ||
+            '—'
+          : rawPersonName || (linked?.primaryContact || '').trim() || '—';
+        return {
+          contact: c,
+          linkedClient: linked,
+          clientCode: c.clientCode || linked?.clientCode || c.contactCode || '—',
+          companyName,
+          contactName,
+          industry: c.industry || linked?.industry || 'IT & Software',
+          clientType: c.clientType || linked?.clientType || linked?.tier || 'Direct Client',
+          companyEmail: c.companyEmail || linked?.email || c.email || '',
+          companyPhone: c.companyPhone || linked?.companyPhone || c.phone || '',
+          website: c.website || linked?.website || '',
+          linkedIn: c.companyLinkedIn || linked?.companyLinkedIn || c.linkedInUrl || '',
+          displayStatus: c.archived
+            ? 'Archived'
+            : c.status || linked?.status || 'Active',
+        };
+      }),
+    [contacts, clients]
   );
+
+  const companyCount = enrichedContacts.filter(
+    (e) => e.contact.isCompanyRecord && !e.contact.archived
+  ).length;
+  const pocCount = enrichedContacts.filter(
+    (e) => !e.contact.isCompanyRecord && !e.contact.archived
+  ).length;
+  const archivedCount = enrichedContacts.filter((e) => e.contact.archived || e.displayStatus === 'Archived').length;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return contacts
-      .filter((c) => (roleFilter === 'All' ? true : c.roleType === roleFilter))
-      .filter((c) => {
+    return enrichedContacts
+      .filter((e) => {
+        if (recordTab === 'companies') return Boolean(e.contact.isCompanyRecord) && !e.contact.archived;
+        if (recordTab === 'pocs') return !e.contact.isCompanyRecord && !e.contact.archived;
+        if (recordTab === 'archived') return Boolean(e.contact.archived || e.displayStatus === 'Archived');
+        return true;
+      })
+      .filter((e) => (statusFilter === 'All' ? true : e.displayStatus === statusFilter))
+      .filter((e) => {
         if (!q) return true;
-        return [c.name, c.title, c.company, c.email, c.roleType, c.owner]
+        return [
+          e.clientCode,
+          e.companyName,
+          e.contactName,
+          e.contact.name,
+          e.industry,
+          e.clientType,
+          e.companyEmail,
+          e.companyPhone,
+          e.displayStatus,
+          e.contact.owner,
+        ]
           .filter(Boolean)
           .some((v) => String(v).toLowerCase().includes(q));
       })
       .sort((a, b) => {
-        if (sortBy === 'name') return a.name.localeCompare(b.name);
-        if (sortBy === 'company') return a.company.localeCompare(b.company);
-        return (b.lastContacted || '').localeCompare(a.lastContacted || '');
+        if (sortBy === 'name') return a.contactName.localeCompare(b.contactName);
+        if (sortBy === 'company') return a.companyName.localeCompare(b.companyName);
+        if (sortBy === 'status') return a.displayStatus.localeCompare(b.displayStatus);
+        return (b.contact.lastContacted || '').localeCompare(a.contact.lastContacted || '');
       });
-  }, [contacts, search, roleFilter, sortBy]);
+  }, [enrichedContacts, recordTab, statusFilter, search, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  const activeClientForView = useMemo(
+    () => (viewingClientId ? clients.find((c) => c.id === viewingClientId) || null : null),
+    [clients, viewingClientId]
+  );
+
+  // Full edit/add contact form state
+  const emptyForm = {
+    name: '',
+    title: 'Hiring Manager',
+    company: clients[0]?.companyName || '',
+    industry: 'IT & Software',
+    clientType: 'Direct Client',
+    email: '',
+    companyEmail: '',
+    phone: '',
+    companyPhone: '',
+    website: '',
+    companyLinkedIn: '',
+    roleType: 'Hiring Manager' as ClientContact['roleType'],
+    status: 'Active' as NonNullable<ClientContact['status']>,
+    decisionMaker: false,
+    notes: '',
+  };
+  const [form, setForm] = useState(emptyForm);
 
   const openCreate = () => {
     setEditingId(null);
@@ -1344,16 +1354,23 @@ export function ContactManagementPage() {
     setFormOpen(true);
   };
 
-  const openEdit = (c: ClientContact) => {
+  const openEdit = (item: (typeof enrichedContacts)[number]) => {
+    const c = item.contact;
     setEditingId(c.id);
     setForm({
       name: c.name,
       title: c.title,
-      department: c.department || '',
-      company: c.company,
+      company: item.companyName,
+      industry: item.industry,
+      clientType: item.clientType,
       email: c.email,
+      companyEmail: item.companyEmail,
       phone: c.phone,
+      companyPhone: item.companyPhone,
+      website: item.website,
+      companyLinkedIn: item.linkedIn,
       roleType: c.roleType,
+      status: (c.status || 'Active') as NonNullable<ClientContact['status']>,
       decisionMaker: Boolean(c.decisionMaker),
       notes: c.notes || '',
     });
@@ -1362,15 +1379,24 @@ export function ContactManagementPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const linked = clientByName.get(form.company.trim().toLowerCase());
     if (editingId) {
       updateContact(editingId, {
         name: form.name.trim(),
         title: form.title.trim(),
-        department: form.department.trim(),
         company: form.company.trim(),
-        email: form.email.trim(),
-        phone: form.phone.trim(),
+        industry: form.industry.trim(),
+        clientType: form.clientType.trim(),
+        email: form.email.trim() || form.companyEmail.trim(),
+        companyEmail: form.companyEmail.trim(),
+        phone: form.phone.trim() || form.companyPhone.trim(),
+        companyPhone: form.companyPhone.trim(),
+        website: form.website.trim(),
+        companyLinkedIn: form.companyLinkedIn.trim(),
+        linkedInUrl: form.companyLinkedIn.trim(),
         roleType: form.roleType,
+        status: form.status,
+        archived: form.status === 'Archived',
         decisionMaker: form.decisionMaker,
         notes: form.notes.trim(),
       });
@@ -1378,15 +1404,24 @@ export function ContactManagementPage() {
       addContact({
         id: `ct-${Date.now()}`,
         contactCode: `CT-${Math.floor(1000 + Math.random() * 9000)}`,
+        clientId: linked?.id,
+        clientCode: linked?.clientCode,
+        isCompanyRecord: false,
         name: form.name.trim(),
         title: form.title.trim() || 'Hiring Manager',
-        department: form.department.trim(),
-        company: form.company.trim() || clients[0]?.companyName || 'Client Account',
-        email: form.email.trim(),
-        phone: form.phone.trim(),
+        company: form.company.trim() || 'Client Account',
+        industry: form.industry.trim(),
+        clientType: form.clientType.trim(),
+        email: form.email.trim() || form.companyEmail.trim(),
+        companyEmail: form.companyEmail.trim(),
+        phone: form.phone.trim() || form.companyPhone.trim(),
+        companyPhone: form.companyPhone.trim(),
+        website: form.website.trim(),
+        companyLinkedIn: form.companyLinkedIn.trim(),
+        linkedInUrl: form.companyLinkedIn.trim(),
         roleType: form.roleType,
+        status: form.status,
         decisionMaker: form.decisionMaker,
-        status: 'Active',
         lastContacted: new Date().toISOString().slice(0, 10),
         owner: currentUser?.name || 'Sales Executive',
         notes: form.notes.trim(),
@@ -1398,319 +1433,612 @@ export function ContactManagementPage() {
     setEditingId(null);
   };
 
+  // Show full Client Profile when "View Company Profile" is clicked
+  if (activeClientForView && editingClient) {
+    return (
+      <ClientAccountFormView
+        editingClient={activeClientForView}
+        onCancel={() => setEditingClient(false)}
+        onSaved={() => setEditingClient(false)}
+      />
+    );
+  }
+
+  if (activeClientForView) {
+    return (
+      <ClientAccountDetailView
+        client={activeClientForView}
+        onBack={() => {
+          setViewingClientId(null);
+          setEditingClient(false);
+        }}
+        onEdit={() => setEditingClient(true)}
+      />
+    );
+  }
+
+  const toneForStatus = (st?: string) => {
+    const s = (st || '').toLowerCase();
+    if (s === 'active') return 'text-[#6EE7B7]';
+    if (['onboarding', 'prospect', 'on hold'].includes(s)) return 'text-[#FCD34D]';
+    if (s === 'inactive') return 'text-[#FDA4AF]';
+    if (s === 'archived') return 'text-[#9AA0AE]';
+    return 'text-[#D4B475]';
+  };
+
+  const fieldDarkCls =
+    'w-full px-3 py-2 text-xs bg-[#10141C] border border-white/[0.12] rounded-lg text-[#F3F0E8] placeholder:text-[#6B7282] focus:outline-none focus:border-[#D4B475]';
+
   return (
-    <div className="space-y-5">
-      <PageHeader
-        meta={`${contacts.length} client contacts · ${contacts.filter((c) => c.decisionMaker).length} decision makers`}
-        title="Contact Management"
-        subtitle="Directory of Hiring Managers, HR Leads, Talent Acquisition, and Procurement stakeholders."
-        action={
+    <div className="bg-[#0E1117] text-[#F3F0E8] rounded-2xl border border-[#D4B475]/20 overflow-hidden">
+      {/* Midnight Charcoal Header */}
+      <div className="px-6 sm:px-8 py-6 border-b border-white/[0.08] bg-[#131720] flex flex-wrap items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-xs font-mono text-[#D4B475] mb-1.5 tabular-nums">
+            {companyCount} synced companies · {pocCount} individual POCs · {archivedCount} archived
+          </div>
+          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-[#F3F0E8]">
+            Contact Management
+          </h1>
+          <p className="text-xs sm:text-[13px] text-[#9AA0AE] mt-1">
+            Automatically synchronized from Client Management using unique Client IDs, domain deduplication, live status sync, and archive preservation.
+          </p>
+        </div>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setAuditOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#D5D8DF] border border-white/[0.14] rounded-lg hover:bg-white/[0.06] whitespace-nowrap"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-[#D4B475]" /> Audit Logs
+          </button>
           <button
             type="button"
             onClick={openCreate}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-700"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#D4B475] text-[#0E1117] rounded-lg hover:bg-[#E2C68C] whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" /> Add Contact
           </button>
-        }
-      />
-
-      <MiniKpiRow
-        items={[
-          {label: 'Total Contacts', value: contacts.length},
-          {
-            label: 'Decision Makers',
-            value: contacts.filter((c) => c.decisionMaker).length,
-            tone: 'emerald',
-          },
-          {
-            label: 'Hiring Managers',
-            value: contacts.filter((c) => c.roleType === 'Hiring Manager').length,
-            tone: 'indigo',
-          },
-          {
-            label: 'Procurement Leads',
-            value: contacts.filter((c) => c.roleType === 'Procurement Manager').length,
-          },
-        ]}
-      />
-
-      <CrmToolbar
-        search={search}
-        onSearch={(v) => {
-          setSearch(v);
-          setPage(1);
-        }}
-        placeholder="Search name, company, title, email..."
-        filterLabel="Roles"
-        filterValue={roleFilter}
-        filterOptions={['All', ...CONTACT_ROLE_TYPES]}
-        onFilterChange={(v) => {
-          setRoleFilter(v);
-          setPage(1);
-        }}
-        sortValue={sortBy}
-        sortOptions={[
-          {value: 'recent', label: 'Recently Contacted'},
-          {value: 'name', label: 'Name (A–Z)'},
-          {value: 'company', label: 'Company (A–Z)'},
-        ]}
-        onSortChange={setSortBy}
-        onExportExcel={() => {
-          exportCsv(
-            'client_contacts.csv',
-            filtered.map((c) => ({
-              Name: c.name,
-              Title: c.title,
-              Company: c.company,
-              RoleType: c.roleType,
-              Email: c.email,
-              Phone: c.phone,
-              DecisionMaker: c.decisionMaker ? 'Yes' : 'No',
-              LastContacted: c.lastContacted,
-            }))
-          );
-          addAuditLog('Contact Management', 'Exported', `${filtered.length} contacts exported`);
-        }}
-        onExportPdf={() => {
-          exportPdfPrint(
-            'Sales CRM — Client Contacts',
-            ['Name', 'Company', 'Stakeholder Type', 'Email', 'Phone', 'Last Contacted'],
-            filtered.map((c) => [
-              c.name,
-              c.company,
-              c.roleType,
-              c.email,
-              c.phone,
-              c.lastContacted,
-            ])
-          );
-        }}
-        onOpenAudit={() => setAuditOpen(true)}
-      />
-
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-              <tr>
-                <th className="py-3 px-5">Name & Title</th>
-                <th className="py-3 px-4">Company</th>
-                <th className="py-3 px-4">Stakeholder Type</th>
-                <th className="py-3 px-4">Email & Phone</th>
-                <th className="py-3 px-4">Last Contacted</th>
-                <th className="py-3 px-5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {pageItems.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-10 text-center text-slate-500">
-                    No contacts match your current filters.
-                  </td>
-                </tr>
-              ) : (
-                pageItems.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-5">
-                      <button
-                        type="button"
-                        onClick={() => setDetailId(c.id)}
-                        className="font-semibold text-slate-900 hover:text-emerald-700 text-left"
-                      >
-                        {c.name}
-                      </button>
-                      <div className="text-[11px] text-slate-500">
-                        {c.title}
-                        {c.decisionMaker ? ' · Decision Maker' : ''}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-slate-700">{c.company}</td>
-                    <td className="py-3 px-4 text-slate-700">{c.roleType}</td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-600">
-                      <div>{c.email}</div>
-                      <div>{c.phone}</div>
-                    </td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-slate-500 whitespace-nowrap">
-                      {c.lastContacted}
-                    </td>
-                    <td className="py-3 px-5 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setDetailId(c.id)}
-                          aria-label={`View ${c.name}`}
-                          className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEdit(c)}
-                          aria-label={`Edit ${c.name}`}
-                          className="p-1.5 text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 rounded"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => deleteContact(c.id)}
-                            aria-label={`Delete ${c.name}`}
-                            className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
         </div>
-        <PaginationBar
-          page={safePage}
-          totalItems={filtered.length}
-          pageSize={PAGE_SIZE}
-          onPageChange={setPage}
-        />
       </div>
 
-      <Modal
-        open={formOpen}
-        onClose={() => setFormOpen(false)}
-        title={editingId ? 'Edit Client Contact' : 'Add Client Contact'}
-        maxWidth="max-w-xl"
-      >
-        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Contact Name *</label>
-              <input
-                required
-                value={form.name}
-                onChange={(e) => setForm({...form, name: e.target.value})}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Job Title</label>
-              <input
-                value={form.title}
-                onChange={(e) => setForm({...form, title: e.target.value})}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Company *</label>
-              <input
-                required
-                value={form.company}
-                onChange={(e) => setForm({...form, company: e.target.value})}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Stakeholder Type</label>
-              <select
-                value={form.roleType}
-                onChange={(e) =>
-                  setForm({...form, roleType: e.target.value as ClientContact['roleType']})
-                }
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
-              >
-                {CONTACT_ROLE_TYPES.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Email *</label>
-              <input
-                required
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({...form, email: e.target.value})}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 mb-1 font-medium">Phone</label>
-              <input
-                value={form.phone}
-                onChange={(e) => setForm({...form, phone: e.target.value})}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono"
-              />
-            </div>
-          </div>
-          <label className="inline-flex items-center gap-2 text-slate-700 pt-1">
-            <input
-              type="checkbox"
-              checked={form.decisionMaker}
-              onChange={(e) => setForm({...form, decisionMaker: e.target.checked})}
-              className="rounded border-slate-300"
-            />
-            Key decision maker
-          </label>
-          <div>
-            <label className="block text-slate-600 mb-1 font-medium">Notes</label>
-            <textarea
-              rows={2}
-              value={form.notes}
-              onChange={(e) => setForm({...form, notes: e.target.value})}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setFormOpen(false)}
-              className="px-4 py-2 border border-slate-200 rounded-lg text-slate-700"
+      <div className="p-6 sm:p-8 space-y-6">
+        {/* KPI Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {[
+            {label: 'Total Records', value: enrichedContacts.length, accent: 'text-[#F3F0E8]'},
+            {label: 'Synced Companies', value: companyCount, accent: 'text-[#D4B475]'},
+            {label: 'Individual POCs', value: pocCount, accent: 'text-[#6EE7B7]'},
+            {label: 'Archived History', value: archivedCount, accent: 'text-[#9AA0AE]'},
+          ].map((k) => (
+            <div
+              key={k.label}
+              className="bg-[#151922] border border-white/[0.08] rounded-xl px-5 py-4"
             >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-4 py-2 font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-700"
-            >
-              {editingId ? 'Save Changes' : 'Save Contact'}
-            </button>
-          </div>
-        </form>
-      </Modal>
+              <div className="text-[11px] font-medium text-[#8C93A3]">{k.label}</div>
+              <div className={`text-2xl font-semibold font-mono tabular-nums mt-1 ${k.accent}`}>
+                {k.value}
+              </div>
+            </div>
+          ))}
+        </div>
 
-      <CrmDetailModal
-        open={Boolean(detailItem)}
-        onClose={() => setDetailId(null)}
-        title={detailItem?.name || 'Contact Details'}
-        subtitle={
-          detailItem ? `${detailItem.title} · ${detailItem.company}` : undefined
-        }
-        fields={
-          detailItem
-            ? [
-                {label: 'Company', value: detailItem.company},
-                {label: 'Stakeholder Type', value: detailItem.roleType},
-                {label: 'Department', value: detailItem.department},
-                {label: 'Email', value: detailItem.email},
-                {label: 'Phone', value: detailItem.phone},
-                {label: 'Decision Maker', value: detailItem.decisionMaker ? 'Yes' : 'No'},
-                {label: 'Last Contacted', value: detailItem.lastContacted},
-                {label: 'Owner', value: detailItem.owner},
-              ]
-            : []
-        }
-        notes={detailItem?.notes}
-        onSaveNote={(text) => {
-          if (!detailItem) return;
-          updateContact(detailItem.id, {notes: text});
-        }}
-        activities={detailItem?.communicationHistory || []}
-      />
+        {/* Tabs & Toolbar */}
+        <div className="bg-[#151922] border border-white/[0.08] rounded-xl p-4 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1 p-1 bg-[#10141C] border border-white/[0.08] rounded-lg overflow-x-auto">
+              {(
+                [
+                  {id: 'all', label: `All Records (${enrichedContacts.length})`},
+                  {id: 'companies', label: `Companies (${companyCount})`},
+                  {id: 'pocs', label: `POCs (${pocCount})`},
+                  {id: 'archived', label: `Archived (${archivedCount})`},
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setRecordTab(t.id);
+                    setPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    recordTab === t.id
+                      ? 'bg-[#D4B475] text-[#0E1117] font-semibold'
+                      : 'text-[#9AA0AE] hover:text-[#F3F0E8]'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  exportCsv(
+                    'contact_management.csv',
+                    filtered.map((e) => ({
+                      ClientID: e.clientCode,
+                      CompanyName: e.companyName,
+                      ContactName: e.contactName,
+                      Industry: e.industry,
+                      ClientType: e.clientType,
+                      Status: e.displayStatus,
+                      CompanyEmail: e.companyEmail,
+                      CompanyPhone: e.companyPhone,
+                      Website: e.website,
+                      LinkedInURL: e.linkedIn,
+                    }))
+                  );
+                  addAuditLog('Contact Management', 'Exported', `${filtered.length} contacts exported`);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#D5D8DF] border border-white/[0.12] rounded-lg hover:bg-white/[0.05] whitespace-nowrap"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#D4B475]" /> CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  exportPdfPrint(
+                    'Contact Management — Synced Directory',
+                    ['Client ID', 'Name', 'Company Name', 'Industry', 'Client Type', 'Status', 'Email', 'Phone'],
+                    filtered.map((e) => [
+                      e.clientCode,
+                      e.contactName,
+                      e.companyName,
+                      e.industry,
+                      e.clientType,
+                      e.displayStatus,
+                      e.companyEmail,
+                      e.companyPhone,
+                    ])
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#D5D8DF] border border-white/[0.12] rounded-lg hover:bg-white/[0.05] whitespace-nowrap"
+              >
+                <Printer className="w-3.5 h-3.5 text-[#D4B475]" /> PDF
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search className="w-3.5 h-3.5 text-[#6B7282] absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search name, company, Client ID, industry, email..."
+                className={`${fieldDarkCls} pl-9`}
+              />
+            </div>
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Filter by status"
+              className="px-3 py-2 text-xs bg-[#10141C] border border-white/[0.12] rounded-lg text-[#F3F0E8] focus:outline-none focus:border-[#D4B475]"
+            >
+              <option value="All">All Statuses</option>
+              <option value="Active">Active</option>
+              <option value="Onboarding">Onboarding</option>
+              <option value="Prospect">Prospect</option>
+              <option value="On Hold">On Hold</option>
+              <option value="Inactive">Inactive</option>
+              <option value="Archived">Archived</option>
+            </select>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              aria-label="Sort contacts"
+              className="px-3 py-2 text-xs bg-[#10141C] border border-white/[0.12] rounded-lg text-[#F3F0E8] focus:outline-none focus:border-[#D4B475]"
+            >
+              <option value="recent">Recently Updated</option>
+              <option value="name">Contact Name (A–Z)</option>
+              <option value="company">Company Name (A–Z)</option>
+              <option value="status">Status</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Directory Table */}
+        <div className="bg-[#151922] border border-white/[0.08] rounded-xl overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-[#11151E] border-b border-white/[0.08] text-[#9AA0AE]">
+                <tr>
+                  <th className="py-3 px-5 font-medium">Name</th>
+                  <th className="py-3 px-4 font-medium">Company Name</th>
+                  <th className="py-3 px-4 font-medium">Industry</th>
+                  <th className="py-3 px-4 font-medium">Client Type</th>
+                  <th className="py-3 px-4 font-medium">Status</th>
+                  <th className="py-3 px-4 font-medium">Email & Phone</th>
+                  <th className="py-3 px-5 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06]">
+                {pageItems.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 text-center text-[#8C93A3]">
+                      No contact records match your current filters.
+                    </td>
+                  </tr>
+                ) : (
+                  pageItems.map((item) => {
+                    const c = item.contact;
+                    const safeWebsite = item.website
+                      ? item.website.startsWith('http')
+                        ? item.website
+                        : `https://${item.website}`
+                      : '';
+                    const safeLinkedIn = item.linkedIn
+                      ? item.linkedIn.startsWith('http')
+                        ? item.linkedIn
+                        : `https://${item.linkedIn}`
+                      : '';
+
+                    return (
+                      <tr key={c.id} className="hover:bg-white/[0.03] transition-colors">
+                        <td className="py-3.5 px-5">
+                          <div className="font-semibold text-[#F3F0E8] whitespace-nowrap">
+                            {item.contactName}
+                          </div>
+                          <div className="text-[11px] text-[#8C93A3] mt-0.5 truncate max-w-[180px]">
+                            {c.isCompanyRecord
+                              ? item.contactName !== '—'
+                                ? 'Primary POC'
+                                : 'Company Account'
+                              : c.contactRole || c.title || c.roleType}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2">
+                            {c.isCompanyRecord ? (
+                              <Building2 className="w-3.5 h-3.5 text-[#D4B475] shrink-0" />
+                            ) : c.archived ? (
+                              <Archive className="w-3.5 h-3.5 text-[#6B7282] shrink-0" />
+                            ) : null}
+                            {item.linkedClient ? (
+                              <button
+                                type="button"
+                                onClick={() => setViewingClientId(item.linkedClient!.id)}
+                                className="font-semibold text-[#F3F0E8] hover:text-[#D4B475] text-left transition-colors"
+                              >
+                                {item.companyName}
+                              </button>
+                            ) : (
+                              <span className="font-semibold text-[#F3F0E8]">
+                                {item.companyName}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] font-mono text-[#D4B475] tabular-nums mt-0.5">
+                            {item.clientCode}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-[#C8CCD4]">{item.industry}</td>
+                        <td className="py-3.5 px-4 text-[#C8CCD4]">{item.clientType}</td>
+                        <td className={`py-3.5 px-4 font-medium ${toneForStatus(item.displayStatus)}`}>
+                          {item.displayStatus}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono text-[11px] text-[#C8CCD4]">
+                          <div className="truncate max-w-[190px]">{item.companyEmail || '—'}</div>
+                          <div className="text-[#8C93A3] tabular-nums">
+                            {item.companyPhone || '—'}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            {/* 1. View Company Profile */}
+                            <button
+                              type="button"
+                              disabled={!item.linkedClient}
+                              onClick={() =>
+                                item.linkedClient && setViewingClientId(item.linkedClient.id)
+                              }
+                              title={
+                                item.linkedClient
+                                  ? 'View Company Profile'
+                                  : 'Client account archived'
+                              }
+                              aria-label="View Company Profile"
+                              className="p-1.5 text-[#9AA0AE] hover:text-[#D4B475] hover:bg-white/[0.06] rounded-lg disabled:opacity-30 transition-colors"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            {/* 2. Open Website */}
+                            {safeWebsite ? (
+                              <a
+                                href={safeWebsite}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Open Website"
+                                aria-label="Open Website"
+                                className="p-1.5 text-[#9AA0AE] hover:text-[#D4B475] hover:bg-white/[0.06] rounded-lg transition-colors"
+                              >
+                                <Globe className="w-3.5 h-3.5" />
+                              </a>
+                            ) : (
+                              <span
+                                title="No website recorded"
+                                className="p-1.5 text-[#4B5563] cursor-not-allowed"
+                              >
+                                <Globe className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+                            {/* 3. Open LinkedIn Company Page */}
+                            {safeLinkedIn ? (
+                              <a
+                                href={safeLinkedIn}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Open LinkedIn Company Page"
+                                aria-label="Open LinkedIn Company Page"
+                                className="p-1.5 text-[#9AA0AE] hover:text-[#D4B475] hover:bg-white/[0.06] rounded-lg transition-colors"
+                              >
+                                <Linkedin className="w-3.5 h-3.5" />
+                              </a>
+                            ) : (
+                              <span
+                                title="No LinkedIn URL recorded"
+                                className="p-1.5 text-[#4B5563] cursor-not-allowed"
+                              >
+                                <Linkedin className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+                            {/* 4. Email Company */}
+                            {item.companyEmail ? (
+                              <a
+                                href={`mailto:${item.companyEmail}`}
+                                title="Email Company"
+                                aria-label="Email Company"
+                                className="p-1.5 text-[#9AA0AE] hover:text-[#6EE7B7] hover:bg-white/[0.06] rounded-lg transition-colors"
+                              >
+                                <Mail className="w-3.5 h-3.5" />
+                              </a>
+                            ) : (
+                              <span
+                                title="No email recorded"
+                                className="p-1.5 text-[#4B5563] cursor-not-allowed"
+                              >
+                                <Mail className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+                            {/* 5. Call Company */}
+                            {item.companyPhone ? (
+                              <a
+                                href={`tel:${item.companyPhone.replace(/\s+/g, '')}`}
+                                title="Call Company"
+                                aria-label="Call Company"
+                                className="p-1.5 text-[#9AA0AE] hover:text-[#6EE7B7] hover:bg-white/[0.06] rounded-lg transition-colors"
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                              </a>
+                            ) : (
+                              <span
+                                title="No phone recorded"
+                                className="p-1.5 text-[#4B5563] cursor-not-allowed"
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                              </span>
+                            )}
+                            {/* 6. Edit Contact */}
+                            <button
+                              type="button"
+                              onClick={() => openEdit(item)}
+                              title="Edit Contact"
+                              aria-label="Edit Contact"
+                              className="p-1.5 text-[#9AA0AE] hover:text-[#F3F0E8] hover:bg-white/[0.06] rounded-lg transition-colors"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="border-t border-white/[0.08] px-4 py-3 flex items-center justify-between text-xs text-[#8C93A3]">
+            <span className="tabular-nums">
+              Showing {filtered.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–
+              {Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length} records
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1 rounded border border-white/[0.12] text-[#D5D8DF] disabled:opacity-40 hover:bg-white/[0.05]"
+              >
+                Prev
+              </button>
+              <span className="font-mono tabular-nums text-[#F3F0E8]">
+                {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1 rounded border border-white/[0.12] text-[#D5D8DF] disabled:opacity-40 hover:bg-white/[0.05]"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Edit / Add Contact Modal */}
+      {formOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px] p-4"
+          onClick={() => setFormOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl max-h-[90vh] bg-[#151922] border border-[#D4B475]/25 rounded-xl flex flex-col overflow-hidden text-[#F3F0E8]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-white/[0.08]">
+              <h2 className="text-base font-semibold">
+                {editingId ? 'Edit Contact Record' : 'Add Contact Record'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="text-xs text-[#9AA0AE] hover:text-[#F3F0E8]"
+              >
+                Close
+              </button>
+            </div>
+            <form onSubmit={handleSubmit} className="overflow-y-auto p-6 space-y-3.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[#B8BCC6] mb-1 font-medium">Company Name *</label>
+                  <input
+                    required
+                    value={form.company}
+                    onChange={(e) => setForm({...form, company: e.target.value})}
+                    className={fieldDarkCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#B8BCC6] mb-1 font-medium">Contact / Account Name *</label>
+                  <input
+                    required
+                    value={form.name}
+                    onChange={(e) => setForm({...form, name: e.target.value})}
+                    className={fieldDarkCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#B8BCC6] mb-1 font-medium">Industry</label>
+                  <input
+                    value={form.industry}
+                    onChange={(e) => setForm({...form, industry: e.target.value})}
+                    className={fieldDarkCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#B8BCC6] mb-1 font-medium">Client Type</label>
+                  <input
+                    value={form.clientType}
+                    onChange={(e) => setForm({...form, clientType: e.target.value})}
+                    className={fieldDarkCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#B8BCC6] mb-1 font-medium">Company Email *</label>
+                  <input
+                    required
+                    type="email"
+                    value={form.companyEmail}
+                    onChange={(e) => setForm({...form, companyEmail: e.target.value})}
+                    className={`${fieldDarkCls} font-mono`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#B8BCC6] mb-1 font-medium">Company Phone</label>
+                  <input
+                    value={form.companyPhone}
+                    onChange={(e) => setForm({...form, companyPhone: e.target.value})}
+                    className={`${fieldDarkCls} font-mono tabular-nums`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#B8BCC6] mb-1 font-medium">Website</label>
+                  <input
+                    type="url"
+                    value={form.website}
+                    onChange={(e) => setForm({...form, website: e.target.value})}
+                    placeholder="https://www.company.com"
+                    className={fieldDarkCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#B8BCC6] mb-1 font-medium">LinkedIn Company URL</label>
+                  <input
+                    type="url"
+                    value={form.companyLinkedIn}
+                    onChange={(e) => setForm({...form, companyLinkedIn: e.target.value})}
+                    placeholder="https://linkedin.com/company/..."
+                    className={fieldDarkCls}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[#B8BCC6] mb-1 font-medium">Status</label>
+                  <select
+                    value={form.status}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        status: e.target.value as NonNullable<ClientContact['status']>,
+                      })
+                    }
+                    className={fieldDarkCls}
+                  >
+                    <option value="Active">Active</option>
+                    <option value="Onboarding">Onboarding</option>
+                    <option value="Prospect">Prospect</option>
+                    <option value="On Hold">On Hold</option>
+                    <option value="Inactive">Inactive</option>
+                    <option value="Archived">Archived</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[#B8BCC6] mb-1 font-medium">Role Type</label>
+                  <select
+                    value={form.roleType}
+                    onChange={(e) =>
+                      setForm({...form, roleType: e.target.value as ClientContact['roleType']})
+                    }
+                    className={fieldDarkCls}
+                  >
+                    {CONTACT_ROLE_TYPES.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[#B8BCC6] mb-1 font-medium">Notes</label>
+                  <textarea
+                    rows={2}
+                    value={form.notes}
+                    onChange={(e) => setForm({...form, notes: e.target.value})}
+                    className={fieldDarkCls}
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.08]">
+                <button
+                  type="button"
+                  onClick={() => setFormOpen(false)}
+                  className="px-4 py-2 border border-white/[0.14] rounded-lg text-[#B8BCC6]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 font-semibold bg-[#D4B475] text-[#0E1117] rounded-lg"
+                >
+                  {editingId ? 'Save Changes' : 'Save Contact'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       <AuditLogModal open={auditOpen} onClose={() => setAuditOpen(false)} />
     </div>

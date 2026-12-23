@@ -91,7 +91,6 @@ interface NavDef {
 
 export const SALES_NAV_ITEMS: NavDef[] = [
   {id: 'sales-overview', label: 'Sales Overview', icon: LayoutDashboard},
-  {id: 'lead-management', label: 'Lead Management', icon: UserPlus},
   {id: 'client-management', label: 'Client Management', icon: Building2},
   {id: 'contact-management', label: 'Contact Management', icon: Users},
   {id: 'job-requirements', label: 'Job Requirements', icon: Briefcase},
@@ -99,13 +98,26 @@ export const SALES_NAV_ITEMS: NavDef[] = [
   {id: 'interviews', label: 'Interviews', icon: Video},
   {id: 'offer-management', label: 'Offer Management', icon: FileSignature},
   {id: 'all-placements', label: 'All Placements', icon: UserCheck},
-  {id: 'sales-pipeline', label: 'Sales Pipeline', icon: GitBranch},
   {id: 'follow-ups', label: 'Follow-ups', icon: PhoneCall},
   {id: 'meetings-activities', label: 'Meetings & Activities', icon: Calendar},
-  {id: 'proposals-agreements', label: 'Proposals & Agreements', icon: FileText},
   {id: 'revenue-payments', label: 'Revenue & Payments', icon: Receipt},
   {id: 'sales-reports', label: 'Sales Reports', icon: BarChart3},
   {id: 'sales-team-performance', label: 'Sales Team Performance', icon: TrendingUp},
+];
+
+export const CLIENT_MGMT_SUBNAV: NavDef[] = [
+  {id: 'cm-all-clients', label: 'All Clients', icon: Building2},
+  {id: 'cm-add-client', label: 'Add New Client', icon: Plus},
+  {id: 'cm-contacts', label: 'Client Contacts (POC)', icon: Users},
+  {id: 'cm-job-orders', label: 'Client Job Orders', icon: Briefcase},
+  {id: 'cm-submissions', label: 'Client Submissions', icon: Send},
+  {id: 'cm-interviews', label: 'Client Interviews', icon: Video},
+  {id: 'cm-offers', label: 'Client Offers', icon: FileSignature},
+  {id: 'cm-placements', label: 'Client Placements', icon: UserCheck},
+  {id: 'cm-activities', label: 'Client Activities', icon: Activity},
+  {id: 'cm-documents', label: 'Client Documents', icon: FileText},
+  {id: 'cm-notes', label: 'Client Notes', icon: ClipboardList},
+  {id: 'cm-reports', label: 'Client Reports', icon: BarChart3},
 ];
 
 export const SUPER_ADMIN_NAV_ITEMS: NavDef[] = [
@@ -294,14 +306,11 @@ export const REC_MANAGER_JOBS_SUBNAV: NavDef[] = [
 
 export const REC_MANAGER_TEAM_SUBNAV: NavDef[] = [
   {id: 'rm-team-overview', label: '2.1 Team Overview', icon: LayoutDashboard},
-  {id: 'rm-team-hierarchy', label: '2.2 Hierarchy', icon: GitBranch},
   {id: 'rm-team-members', label: '2.3 Members', icon: Users},
   {id: 'rm-team-jobs', label: '2.4 Job Assignment', icon: Briefcase},
   {id: 'rm-team-candidates', label: '2.5 Candidates', icon: UserPlus},
   {id: 'rm-team-tasks', label: '2.6 Team Tasks', icon: CheckSquare},
   {id: 'rm-team-performance', label: '2.7 Performance', icon: BarChart3},
-  {id: 'rm-team-attendance', label: '2.8 Attendance', icon: Clock},
-  {id: 'rm-team-communication', label: '2.9 Communication', icon: MessageSquare},
 ];
 
 export const SALES_MANAGER_TEAM_SUBNAV: NavDef[] = [
@@ -380,11 +389,16 @@ export function AppShell({children}: {children: React.ReactNode}) {
   const isSalesTeamLeadTeamActive = SALES_TEAM_LEAD_TEAM_SUBNAV.some(
     (item) => item.id === activeSection
   );
+  const isClientMgmtActive =
+    activeSection === 'client-management' ||
+    activeSection === 'adm-clients' ||
+    CLIENT_MGMT_SUBNAV.some((item) => item.id === activeSection);
   const [tlJobsPanelOpen, setTlJobsPanelOpen] = useState(false);
   const [rmJobsPanelOpen, setRmJobsPanelOpen] = useState(false);
   const [rmTeamPanelOpen, setRmTeamPanelOpen] = useState(false);
   const [salesTeamPanelOpen, setSalesTeamPanelOpen] = useState(false);
   const [salesTeamLeadPanelOpen, setSalesTeamLeadPanelOpen] = useState(false);
+  const [salesClientPanelOpen, setSalesClientPanelOpen] = useState(false);
 
   let interviewNextRoundCount = 0;
   let interviewRemindersCount = 0;
@@ -445,6 +459,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
     | 'jobs'
     | 'interviews'
     | 'placements'
+    | 'clients'
     | 'reports'
     | 'backup'
     | 'dice'
@@ -514,24 +529,17 @@ export function AppShell({children}: {children: React.ReactNode}) {
     {id: 'home', label: 'Dashboard', icon: Home},
     {id: 'rm-team', label: 'My Team', icon: Users},
     {id: 'my-requirements', label: 'My Jobs', icon: Briefcase},
-    {id: 'clients', label: 'Client Management – POC', icon: Building2},
     {id: 'my-candidates', label: 'Candidates', icon: UserPlus, badge: candidates.length},
     {id: 'dice-search', label: 'Resume Search', icon: Search},
-    {id: 'add-candidate', label: 'Resume Parser', icon: FileText},
     {id: 'candidate-pipeline', label: 'Candidate Pipeline', icon: GitBranch},
     {id: 'my-submissions', label: 'Submissions', icon: Send},
     {id: 'interview-management', label: 'Interview Management', icon: Video},
     {id: 'offered-candidates', label: 'Offered Candidates', icon: UserCheck, badge: offeredCount || undefined},
     {id: 'rejected-candidates', label: 'Rejected Candidates', icon: UserX, badge: rejectedCount || undefined},
     {id: 'my-placements', label: 'Placements Management', icon: Handshake},
-    {id: 'follow-ups', label: 'Follow-ups', icon: PhoneCall, badge: dueFollowUps || undefined},
-    {id: 'my-tasks', label: 'Tasks & Follow-ups', icon: CheckSquare},
-    {id: 'email-messages', label: 'Email & Messages', icon: Mail},
-    {id: 'my-calendar', label: 'Calendar', icon: Calendar},
     {id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs || undefined},
     {id: 'my-performance', label: 'My Performance', icon: TrendingUp},
     {id: 'reports', label: 'Reports', icon: BarChart3},
-    {id: 'training-learning', label: 'Training & Learning', icon: GraduationCap},
     {id: 'profile-settings', label: 'My Settings', icon: Settings},
     {id: 'rm-job-boards', label: 'Job Board Sources', icon: Layers},
     {id: 'rm-saved-history', label: 'Saved & History', icon: History},
@@ -544,21 +552,15 @@ export function AppShell({children}: {children: React.ReactNode}) {
     {id: 'my-requirements', label: 'My Jobs', icon: Briefcase},
     {id: 'my-candidates', label: 'Candidates', icon: UserPlus, badge: candidates.length},
     {id: 'dice-search', label: 'Resume Search', icon: Search},
-    {id: 'add-candidate', label: 'Resume Parser', icon: FileText},
     {id: 'candidate-pipeline', label: 'Candidate Pipeline', icon: GitBranch},
     {id: 'my-submissions', label: 'Submissions', icon: Send},
     {id: 'interview-management', label: 'Interview Management', icon: Video},
     {id: 'offered-candidates', label: 'Offered Candidates', icon: UserCheck, badge: offeredCount || undefined},
     {id: 'rejected-candidates', label: 'Rejected Candidates', icon: UserX, badge: rejectedCount || undefined},
     {id: 'my-placements', label: 'Placements Management', icon: Handshake},
-    {id: 'clients', label: 'Client Management – POC', icon: Building2},
-    {id: 'my-tasks', label: 'Tasks & Follow-ups', icon: CheckSquare},
-    {id: 'email-messages', label: 'Email & Messages', icon: Mail},
-    {id: 'my-calendar', label: 'Calendar', icon: Calendar},
     {id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs || undefined},
     {id: 'tl-performance', label: 'Team Performance', icon: TrendingUp},
     {id: 'tl-reports', label: 'Reports', icon: BarChart3},
-    {id: 'training-learning', label: 'Training & Learning', icon: GraduationCap},
     {id: 'profile-settings', label: 'My Settings', icon: Settings},
     {id: 'tl-settings', label: 'Security & Access Logs', icon: ShieldCheck},
   ];
@@ -576,13 +578,10 @@ export function AppShell({children}: {children: React.ReactNode}) {
         {id: 'candidate-pipeline', label: 'Candidate Pipeline', icon: GitBranch},
         {id: 'my-submissions', label: 'Submissions', icon: Send},
         {id: 'interview-management', label: 'Interviews', icon: Video},
-        {id: 'follow-ups', label: 'Follow-ups', icon: Clock, badge: dueFollowUps || undefined},
-        {id: 'my-tasks', label: 'Tasks & Activities', icon: CheckSquare},
         {id: 'rejected-candidates', label: 'Rejected Candidates', icon: UserX, badge: rejectedCount || undefined},
         {id: 'offered-candidates', label: 'Offered Candidates', icon: UserCheck, badge: offeredCount || undefined},
         {id: 'my-placements', label: 'Placements', icon: Handshake},
         {id: 'reports', label: 'Reports & Performance', icon: BarChart3},
-        {id: 'training-learning', label: 'Training & Learning', icon: GraduationCap},
         {id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs || undefined},
         {id: 'profile-settings', label: 'My Profile', icon: Settings},
       ]
@@ -591,21 +590,15 @@ export function AppShell({children}: {children: React.ReactNode}) {
         {id: 'my-requirements', label: 'My Jobs', icon: Briefcase},
         {id: 'my-candidates', label: 'Candidates', icon: Users, badge: candidates.length},
         {id: 'dice-search', label: 'Resume Search', icon: Search},
-        {id: 'add-candidate', label: 'Resume Parser', icon: FileText},
         {id: 'candidate-pipeline', label: 'Candidate Pipeline', icon: GitBranch},
         {id: 'my-submissions', label: 'Submissions', icon: Send},
         {id: 'interview-management', label: 'Interview Management', icon: Video},
         {id: 'offered-candidates', label: 'Offered Candidates', icon: UserCheck, badge: offeredCount || undefined},
         {id: 'rejected-candidates', label: 'Rejected Candidates', icon: UserX, badge: rejectedCount || undefined},
         {id: 'my-placements', label: 'Placements Management', icon: Handshake},
-        {id: 'follow-ups', label: 'Follow-ups', icon: PhoneCall, badge: dueFollowUps || undefined},
-        {id: 'my-tasks', label: 'Tasks', icon: CheckSquare},
-        {id: 'email-messages', label: 'Email & Messages', icon: Mail},
-        {id: 'my-calendar', label: 'Calendar', icon: Calendar},
         {id: 'notifications', label: 'Notifications', icon: Bell, badge: unreadNotifs || undefined},
         {id: 'my-performance', label: 'My Performance', icon: TrendingUp},
         {id: 'reports', label: 'Reports', icon: BarChart3},
-        {id: 'training-learning', label: 'Training & Learning', icon: GraduationCap},
         {id: 'profile-settings', label: 'My Settings', icon: Settings},
         {id: 'rm-saved-history', label: 'Saved & History', icon: History},
         {id: 'tl-settings', label: 'Security & Access Logs', icon: ShieldCheck},
@@ -645,6 +638,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
     ...REC_MANAGER_TEAM_SUBNAV,
     ...SALES_MANAGER_TEAM_SUBNAV,
     ...SALES_TEAM_LEAD_TEAM_SUBNAV,
+    ...CLIENT_MGMT_SUBNAV,
     ...recruitmentItems,
     ...SALES_NAV_ITEMS,
   ].forEach((n) => allLabels.set(n.id, n.label));
@@ -732,9 +726,17 @@ export function AppShell({children}: {children: React.ReactNode}) {
               const isRmTeamItem = isRecManager && item.id === 'rm-team';
               const isSalesTeamItem = isSalesManager && item.id === 'sales-team-performance';
               const isStlTeamItem = isSalesTeamLead && item.id === 'sales-team-performance';
+              const isClientMgmtItem = isSales && item.id === 'client-management';
               const isSubmenuItem =
-                isTlJobsItem || isRmJobsItem || isRmTeamItem || isSalesTeamItem || isStlTeamItem;
-              const subnavItems = isStlTeamItem
+                isTlJobsItem ||
+                isRmJobsItem ||
+                isRmTeamItem ||
+                isSalesTeamItem ||
+                isStlTeamItem ||
+                isClientMgmtItem;
+              const subnavItems = isClientMgmtItem
+                ? CLIENT_MGMT_SUBNAV
+                : isStlTeamItem
                 ? SALES_TEAM_LEAD_TEAM_SUBNAV
                 : isSalesTeamItem
                 ? SALES_MANAGER_TEAM_SUBNAV
@@ -743,7 +745,9 @@ export function AppShell({children}: {children: React.ReactNode}) {
                 : isRmJobsItem
                 ? REC_MANAGER_JOBS_SUBNAV
                 : TEAM_LEAD_JOBS_SUBNAV;
-              const subnavDefaultSection: AnySectionId = isStlTeamItem
+              const subnavDefaultSection: AnySectionId = isClientMgmtItem
+                ? 'cm-all-clients'
+                : isStlTeamItem
                 ? 'stl-team-overview'
                 : isSalesTeamItem
                 ? 'sales-team-total'
@@ -752,14 +756,18 @@ export function AppShell({children}: {children: React.ReactNode}) {
                 : isRmJobsItem
                 ? 'rm-jobs-all'
                 : 'tl-jobs-team';
-              const subnavFallbackId: AnySectionId = isStlTeamItem
+              const subnavFallbackId: AnySectionId = isClientMgmtItem
+                ? 'client-management'
+                : isStlTeamItem
                 ? 'stl-team-overview'
                 : isSalesTeamItem
                 ? 'sales-team-total'
                 : isRmTeamItem
                 ? 'rm-team'
                 : 'my-requirements';
-              const subPanelOpen = isStlTeamItem
+              const subPanelOpen = isClientMgmtItem
+                ? salesClientPanelOpen
+                : isStlTeamItem
                 ? salesTeamLeadPanelOpen
                 : isSalesTeamItem
                 ? salesTeamPanelOpen
@@ -768,7 +776,9 @@ export function AppShell({children}: {children: React.ReactNode}) {
                 : isRmJobsItem
                 ? rmJobsPanelOpen
                 : tlJobsPanelOpen;
-              const subSectionActive = isStlTeamItem
+              const subSectionActive = isClientMgmtItem
+                ? isClientMgmtActive
+                : isStlTeamItem
                 ? isSalesTeamLeadTeamActive
                 : isSalesTeamItem
                 ? isSalesManagerTeamActive
@@ -788,11 +798,21 @@ export function AppShell({children}: {children: React.ReactNode}) {
                     type="button"
                     onClick={() => {
                       if (isSubmenuItem) {
-                        if (isStlTeamItem) {
+                        if (isClientMgmtItem) {
+                          if (salesClientPanelOpen && isClientMgmtActive) {
+                            setSalesClientPanelOpen(false);
+                          } else {
+                            setSalesClientPanelOpen(true);
+                            setSalesTeamPanelOpen(false);
+                            setSalesTeamLeadPanelOpen(false);
+                            setActiveSection('cm-all-clients');
+                          }
+                        } else if (isStlTeamItem) {
                           if (salesTeamLeadPanelOpen && isSalesTeamLeadTeamActive) {
                             setSalesTeamLeadPanelOpen(false);
                           } else {
                             setSalesTeamLeadPanelOpen(true);
+                            setSalesClientPanelOpen(false);
                             setActiveSection('stl-team-overview');
                           }
                         } else if (isSalesTeamItem) {
@@ -800,6 +820,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
                             setSalesTeamPanelOpen(false);
                           } else {
                             setSalesTeamPanelOpen(true);
+                            setSalesClientPanelOpen(false);
                             setActiveSection('sales-team-total');
                           }
                         } else if (isRmTeamItem) {
@@ -833,6 +854,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
                         setRmJobsPanelOpen(false);
                         setRmTeamPanelOpen(false);
                       }
+                      if (isSales) setSalesClientPanelOpen(false);
                       if (isSalesManager) setSalesTeamPanelOpen(false);
                       if (isSalesTeamLead) setSalesTeamLeadPanelOpen(false);
                       handleNav(item.id);
@@ -1276,6 +1298,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
             'adm-jobs': {key: 'jobs', defaultSection: 'adm-jobs-overview'},
             'adm-interviews': {key: 'interviews', defaultSection: 'adm-interviews-overview'},
             'adm-placements': {key: 'placements', defaultSection: 'adm-placements-overview'},
+            'adm-clients': {key: 'clients', defaultSection: 'cm-all-clients'},
             'adm-reports': {key: 'reports', defaultSection: 'adm-reports-employee'},
             'adm-backup': {key: 'backup', defaultSection: 'adm-backup-overview'},
           };
@@ -1290,6 +1313,8 @@ export function AppShell({children}: {children: React.ReactNode}) {
               ? isInterviewSectionActive
               : item.id === 'adm-placements'
               ? isPlacementSectionActive
+              : item.id === 'adm-clients'
+              ? isClientMgmtActive
               : item.id === 'adm-reports'
               ? isReportsSectionActive
               : item.id === 'adm-recruitment'
@@ -1463,6 +1488,11 @@ export function AppShell({children}: {children: React.ReactNode}) {
           : item
       ),
     },
+    clients: {
+      title: 'Client Management',
+      subtitle: 'Accounts, POCs, jobs & reports',
+      items: CLIENT_MGMT_SUBNAV,
+    },
     reports: {
       title: 'Reports & Analytics',
       subtitle: 'Performance & operational exports',
@@ -1526,6 +1556,8 @@ export function AppShell({children}: {children: React.ReactNode}) {
             (sub.id === 'adm-jobs-overview' && activeSection === 'adm-jobs') ||
             (sub.id === 'adm-interviews-overview' && activeSection === 'adm-interviews') ||
             (sub.id === 'adm-placements-overview' && activeSection === 'adm-placements') ||
+            (sub.id === 'cm-all-clients' &&
+              (activeSection === 'adm-clients' || activeSection === 'client-management')) ||
             (sub.id === 'adm-reports-employee' && activeSection === 'adm-reports');
           return (
             <button
@@ -1602,6 +1634,15 @@ export function AppShell({children}: {children: React.ReactNode}) {
           defaultId: 'sales-team-total' as AnySectionId,
           fallbackId: 'sales-team-total' as AnySectionId,
           close: () => setSalesTeamPanelOpen(false),
+        }
+      : isSales && salesClientPanelOpen
+      ? {
+          title: 'Client Management',
+          subtitle: 'Accounts, POCs, jobs & reports',
+          items: CLIENT_MGMT_SUBNAV,
+          defaultId: 'cm-all-clients' as AnySectionId,
+          fallbackId: 'client-management' as AnySectionId,
+          close: () => setSalesClientPanelOpen(false),
         }
       : isSalesTeamLead && salesTeamLeadPanelOpen
       ? {

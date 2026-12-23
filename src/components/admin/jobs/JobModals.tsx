@@ -10,6 +10,7 @@ import {
   RECRUITMENT_TEAM_LEADERS,
 } from '../../../data/jobManagementDefaults';
 import {Modal} from '../../shared/UIPrimitives';
+import {useAts} from '../../../context/AtsContext';
 
 const inputCls =
   'w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500';
@@ -54,6 +55,10 @@ export function ViewJobDetailsModal({
   onOpenAssign: (job: ManagedJobRecord) => void;
   onOpenEdit: (job: ManagedJobRecord) => void;
 }) {
+  const {currentUser} = useAts();
+  const isRecruiter =
+    currentUser?.id === 'recruiter' ||
+    currentUser?.role?.trim().toLowerCase() === 'recruiter';
   if (!job) return null;
   return (
     <Modal
@@ -92,7 +97,9 @@ export function ViewJobDetailsModal({
             <h4 className="font-bold text-slate-900">Requirement &amp; Compensation</h4>
             <p><span className="text-slate-500">Experience:</span> {job.experienceMin}–{job.experienceMax} years · {job.openings} opening(s)</p>
             <p><span className="text-slate-500">Salary Band:</span> ${job.salaryMin.toLocaleString()}–${job.salaryMax.toLocaleString()}</p>
-            <p><span className="text-slate-500">Bill Rate / Budget:</span> {job.clientBillRate || '—'}</p>
+            {!isRecruiter && (
+              <p><span className="text-slate-500">Bill Rate / Budget:</span> {job.clientBillRate || '—'}</p>
+            )}
             <p><span className="text-slate-500">Visa:</span> {job.visaRequirements || '—'}</p>
             <p><span className="text-slate-500">Recruiter(s):</span> {job.assignedRecruiters.length ? job.assignedRecruiters.join(', ') : 'Not Assigned'}</p>
           </div>

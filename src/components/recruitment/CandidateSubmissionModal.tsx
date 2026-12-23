@@ -70,6 +70,9 @@ export function CandidateSubmissionModal({
     currentUser,
   } = useAts();
 
+  const isRecruiter =
+    currentUser?.id === 'recruiter' ||
+    currentUser?.role?.trim().toLowerCase() === 'recruiter';
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [selectedCandId, setSelectedCandId] = useState(candidateId || candidates[0]?.id || '');
@@ -152,14 +155,15 @@ export function CandidateSubmissionModal({
     rankedRequirements.find((x) => x.req.id === selectedReqId) || rankedRequirements[0];
   const req: JobRequirement | undefined = selectedRanked?.req;
 
-  // Contacts for the selected client
+  // Contacts for the selected client (hidden from Recruiter if sendClientToRecruiter is false)
   const clientContacts = useMemo(() => {
     if (!req) return contacts;
+    if (isRecruiter && req.sendClientToRecruiter === false) return [];
     const exact = contacts.filter((ct) =>
       ct.company.toLowerCase().includes(req.client.toLowerCase().split(' ')[0])
     );
     return exact.length > 0 ? exact : contacts;
-  }, [contacts, req]);
+  }, [contacts, req, isRecruiter]);
 
   // Reset form when opened or candidate changes
   useEffect(() => {
@@ -218,7 +222,10 @@ export function CandidateSubmissionModal({
     setPayRate(req.payRate);
     setEmployment(req.employmentType === 'Full-Time' ? 'Full-time' : 'Contract');
     const firstContact = clientContacts[0];
-    if (firstContact) {
+    if (isRecruiter && req.sendClientToRecruiter === false) {
+      setSalesContactName(`${req.accountManager} (Internal Sales Contact)`);
+      setSalesEmail(`${req.accountManager.toLowerCase().replace(/\s+/g, '.')}@sages-internal.com`);
+    } else if (firstContact) {
       setSalesContactName(`${firstContact.name} (${firstContact.company} · ${firstContact.roleType})`);
       setSalesEmail(firstContact.email);
     } else {
@@ -226,7 +233,7 @@ export function CandidateSubmissionModal({
       setSalesContactName(`${req.accountManager} (${req.client} · Account Manager)`);
       setSalesEmail(`${req.accountManager.toLowerCase().replace(/\s+/g, '.')}@${slug}.com`);
     }
-  }, [req, clientContacts]);
+  }, [req, clientContacts, isRecruiter]);
 
   if (!open || !candidate || !req) return null;
 
@@ -460,7 +467,7 @@ export function CandidateSubmissionModal({
                   {rankedRequirements.map((item, idx) => (
                     <option key={item.req.id} value={item.req.id}>
                       {idx === 0 ? '★ Recommended · ' : ''}
-                      {item.req.title} ({item.req.code}) — {item.req.client} | {item.req.location} ({item.matchPct}% Match)
+                      {item.req.title} ({item.req.code}) — {isRecruiter && item.req.sendClientToRecruiter === false ? 'Confidential Client' : item.req.client} | {item.req.location} ({item.matchPct}% Match)
                     </option>
                   ))}
                 </select>
@@ -478,8 +485,10 @@ export function CandidateSubmissionModal({
 
                 <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                   <div>
-                    <dt className="text-[10px] text-slate-400">Sales Name</dt>
-                    <dd className="font-semibold text-slate-800 mt-0.5">{req.client}</dd>
+                    <dt className="text-[10px] text-slate-400">Client</dt>
+                    <dd className="font-semibold text-slate-800 mt-0.5">
+                      {isRecruiter && req.sendClientToRecruiter === false ? 'Confidential Client' : req.client}
+                    </dd>
                   </div>
                   <div>
                     <dt className="text-[10px] text-slate-400">Sales Contact</dt>
@@ -1165,7 +1174,7 @@ export function CandidateSubmissionModal({
                 <div className="sm:col-span-2"><dt className="text-slate-400">Education</dt><dd className="font-semibold text-slate-800 mt-0.5">{candEducation || '—'}</dd></div>
                 <div><dt className="text-slate-400">Supporting Documents</dt><dd className="font-semibold text-slate-800 mt-0.5">{supportDocs.filter(Boolean).length} / 5 uploaded</dd></div>
                 <div><dt className="text-slate-400">Job Title</dt><dd className="font-bold text-slate-900 mt-0.5">{req.title} ({req.code})</dd></div>
-                <div><dt className="text-slate-400">Client / Sales</dt><dd className="font-semibold text-slate-800 mt-0.5">{req.client}</dd></div>
+                <div><dt className="text-slate-400">Client / Sales</dt><dd className="font-semibold text-slate-800 mt-0.5">{isRecruiter && req.sendClientToRecruiter === false ? 'Confidential Client' : req.client}</dd></div>
                 <div><dt className="text-slate-400">Pay Rate</dt><dd className="font-mono font-bold text-indigo-600 mt-0.5">{payRate} ({payType})</dd></div>
                 <div><dt className="text-slate-400">Resume Attached</dt><dd className="font-mono text-slate-800 mt-0.5 truncate">{attachedResume?.fileName}</dd></div>
                 <div><dt className="text-slate-400">Next Stage / Routing</dt><dd className="font-semibold text-blue-700 mt-0.5">{approvalMode === 'manager' ? 'Pending Manager Approval' : 'Submitted to Sales (Sales Dashboard — All Submissions)'}</dd></div>

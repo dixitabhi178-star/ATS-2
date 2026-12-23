@@ -1185,7 +1185,10 @@ export function RejectedCandidatesPage() {
 /*  10. OFFERED CANDIDATES                                                    */
 /* -------------------------------------------------------------------------- */
 export function OfferedCandidatesPage() {
-  const {candidates, offers, updateOfferStatus, convertOfferToPlacement, openCandidateModal} = useAts();
+  const {candidates, offers, updateOfferStatus, convertOfferToPlacement, openCandidateModal, currentUser} = useAts();
+  const isRecruiter =
+    currentUser?.id === 'recruiter' ||
+    currentUser?.role?.trim().toLowerCase() === 'recruiter';
   const [search, setSearch] = useState('');
 
   const filteredOffers = offers.filter((o) => {
@@ -1256,8 +1259,8 @@ export function OfferedCandidatesPage() {
                 <tr>
                   <th className="py-3 px-5">Candidate</th>
                   <th className="py-3 px-4">Role & Client</th>
-                  <th className="py-3 px-4 text-right">Bill / Pay</th>
-                  <th className="py-3 px-4 text-right">Spread</th>
+                  <th className="py-3 px-4 text-right">{isRecruiter ? 'Pay Rate' : 'Bill / Pay'}</th>
+                  {!isRecruiter && <th className="py-3 px-4 text-right">Spread</th>}
                   <th className="py-3 px-4">Joining Date</th>
                   <th className="py-3 px-4">Status</th>
                   <th className="py-3 px-5 text-right">Action</th>
@@ -1280,11 +1283,15 @@ export function OfferedCandidatesPage() {
                       <div className="text-[11px] text-slate-500">{o.client}</div>
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
-                      {o.billRate} / {o.offeredPayRate.split(' ')[0]}
+                      {isRecruiter
+                        ? o.offeredPayRate.split(' ')[0]
+                        : `${o.billRate} / ${o.offeredPayRate.split(' ')[0]}`}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-emerald-700">
-                      ${o.marginPerHour}/hr
-                    </td>
+                    {!isRecruiter && (
+                      <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-emerald-700">
+                        ${o.marginPerHour}/hr
+                      </td>
+                    )}
                     <td className="py-3 px-4 font-mono tabular-nums text-slate-600">
                       {o.startDate}
                     </td>

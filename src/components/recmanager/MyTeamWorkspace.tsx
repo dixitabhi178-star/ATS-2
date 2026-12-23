@@ -42,14 +42,11 @@ const HIERARCHY_ORDER = [
 
 const TABS: {id: TeamTabId; label: string; icon: React.ComponentType<{className?: string}>}[] = [
   {id: 'overview', label: '2.1 Team Overview', icon: LayoutDashboard},
-  {id: 'hierarchy', label: '2.2 Hierarchy', icon: GitBranch},
   {id: 'members', label: '2.3 Members', icon: Users},
   {id: 'jobs', label: '2.4 Job Assignment', icon: Briefcase},
   {id: 'candidates', label: '2.5 Candidates', icon: UserPlus},
   {id: 'tasks', label: '2.6 Team Tasks', icon: CheckSquare},
   {id: 'performance', label: '2.7 Performance', icon: BarChart3},
-  {id: 'attendance', label: '2.8 Attendance', icon: Clock},
-  {id: 'communication', label: '2.9 Communication', icon: MessageSquare},
 ];
 
 const todayIso = () => new Date().toISOString().slice(0, 10);

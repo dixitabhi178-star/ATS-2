@@ -94,6 +94,9 @@ export function JobManagementHub({
   hideTabBar?: boolean;
 } = {}) {
   const {currentUser, addRequirement, notify} = useAts();
+  const isRecruiter =
+    currentUser?.id === 'recruiter' ||
+    currentUser?.role?.trim().toLowerCase() === 'recruiter';
   const [state, setState] = useState<JobManagementState>(loadState);
   const [activeTab, setActiveTab] = useState<JobMgmtTabId>(initialTab);
 
@@ -1159,8 +1162,8 @@ export function JobManagementHub({
                         <JobBadge label={j.priority} />
                       </div>
                       <p className="text-slate-600">
-                        {j.clientName} · Submitted by {j.salesExecutiveName} ({j.salesUserId}) ·{' '}
-                        {j.clientBillRate}
+                        {j.clientName} · Submitted by {j.salesExecutiveName} ({j.salesUserId})
+                        {!isRecruiter && j.clientBillRate ? ` · ${j.clientBillRate}` : ''}
                       </p>
                       {j.approvalRemarks && (
                         <p className="text-rose-700 text-[11px]">

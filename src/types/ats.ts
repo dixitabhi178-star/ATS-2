@@ -104,7 +104,19 @@ export type SalesSectionId =
   | 'stl-team-assigned'
   | 'stl-team-details'
   | 'stl-team-performance'
-  | 'stl-team-activities';
+  | 'stl-team-activities'
+  | 'cm-all-clients'
+  | 'cm-add-client'
+  | 'cm-contacts'
+  | 'cm-job-orders'
+  | 'cm-submissions'
+  | 'cm-interviews'
+  | 'cm-offers'
+  | 'cm-placements'
+  | 'cm-activities'
+  | 'cm-documents'
+  | 'cm-notes'
+  | 'cm-reports';
 
 export type SuperAdminSectionId =
   | 'sa-overview'
@@ -349,11 +361,35 @@ export interface CrmActivityItem {
   verification?: 'Pending' | 'Verified';
 }
 
+export interface CrmAttachmentVersion {
+  version: string;
+  fileName: string;
+  uploadedBy: string;
+  uploadedAt: string;
+  note?: string;
+}
+
 export interface CrmAttachment {
   id: string;
   name: string;
   type: string;
   uploadedAt: string;
+  category?:
+    | 'MSA'
+    | 'NDA'
+    | 'SOW'
+    | 'Service Agreement'
+    | 'Purchase Order'
+    | 'Rate Card'
+    | 'Client Requirements'
+    | 'Agreement'
+    | 'Other'
+    | 'Other Documents';
+  status?: 'Signed' | 'Pending' | 'Draft' | 'Expired' | 'Not Required';
+  uploadedBy?: string;
+  expiryDate?: string;
+  version?: string;
+  versions?: CrmAttachmentVersion[];
 }
 
 export interface AuditLogEntry {
@@ -463,6 +499,7 @@ export interface JobRequirement {
   approvalDateTime?: string;
   pocId?: string;
   pocName?: string;
+  sendClientToRecruiter?: boolean;
   accountManager: string;
   postedAt: string;
   jobStartDate?: string;
@@ -882,62 +919,182 @@ export type PocType =
   | 'Director'
   | 'Other';
 
+export type ClientActivityType =
+  | 'Email'
+  | 'Phone Call'
+  | 'Meeting'
+  | 'LinkedIn Message'
+  | 'Client Visit'
+  | 'Job Discussion'
+  | 'Candidate Discussion'
+  | 'Contract Discussion'
+  | 'Follow-up';
+
+export interface ClientActivityRecord {
+  id: string;
+  clientId: string;
+  clientName: string;
+  contactPerson: string;
+  activityType: ClientActivityType;
+  activityDate: string;
+  description: string;
+  assignedEmployee: string;
+  nextFollowUpDate?: string;
+  reminder?: boolean;
+  status: 'Scheduled' | 'Open' | 'Completed' | 'Overdue';
+  createdAt: string;
+}
+
+export interface ClientNoteRecord {
+  id: string;
+  clientId: string;
+  clientName: string;
+  title?: string;
+  content: string;
+  author: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
 export interface ClientAccount {
   id: string;
   clientCode?: string;
   companyName: string;
   industry: string;
+  clientType?: string;
+  companyCategory?: string;
   businessType?: string;
   description?: string;
   website?: string;
+  companyLinkedIn?: string;
+  companyPhone?: string;
+  alternatePhone?: string;
+  companyLogoUrl?: string;
+  annualRevenue?: string;
   address?: string;
   country?: string;
   state?: string;
   city?: string;
+  postalCode?: string;
   gstNumber?: string;
+  panNumber?: string;
+  registrationNumber?: string;
   companySize?: string;
   tier: 'Enterprise' | 'Mid-Market' | 'Strategic MSP';
-  status?: 'Active' | 'Onboarding' | 'Inactive';
+  status?: 'Active' | 'Onboarding' | 'Prospect' | 'On Hold' | 'Inactive' | 'Blacklisted';
+  accountPriority?: 'High' | 'Medium' | 'Low' | 'Strategic';
+  relationshipType?: 'New' | 'Existing' | 'Strategic';
+  clientSource?: 'LinkedIn' | 'Website' | 'Referral' | 'Email' | 'Cold Calling' | 'Other';
+  dateOfAcquisition?: string;
+  contractStartDate?: string;
+  contractEndDate?: string;
   primaryContact: string;
   email: string;
-  msaStatus: 'Signed' | 'In Review' | 'Draft';
+  msaStatus: 'Signed' | 'Pending' | 'Not Required' | 'In Review' | 'Draft' | 'Expired';
   msaFile: string;
+  ndaDocument?: string;
+  msaDocument?: string;
+  serviceAgreement?: string;
+  billingCurrency?: string;
   activeReqs: number;
   totalBusinessValue?: number;
   totalRevenueYtd: number;
   outstandingAmount?: number;
   paymentTerms: string;
   owner: string;
+  secondaryAccountManager?: string;
+  assignedSalesManager?: string;
+  assignedSalesTeamLead?: string;
+  assignedSalesExecutive?: string;
   assignedRecruitmentManager?: string;
+  hiringType?: 'Contract' | 'Permanent' | 'Contract-to-Hire';
+  hiringLocations?: string;
+  requiredJobCategories?: string;
+  preferredSkills?: string;
+  expectedMonthlyRequirements?: string;
+  averageSalaryRange?: string;
+  contractRate?: string;
+  clientHiringProcess?: string;
+  interviewProcess?: string;
+  submissionRequirements?: string;
+  specialInstructions?: string;
+  internalNotes?: string;
+  tags?: string[];
+  createdBy?: string;
   createdAt?: string;
+  nextFollowUpDate?: string;
+  nextFollowUpNote?: string;
   notes?: string;
   documents?: CrmAttachment[];
   activityHistory?: CrmActivityItem[];
+  clientActivities?: ClientActivityRecord[];
+  clientNotes?: ClientNoteRecord[];
 }
 
 export interface ClientContact {
   id: string;
   contactCode?: string;
+  clientId?: string;
+  clientCode?: string;
+  isCompanyRecord?: boolean;
   name: string;
+  firstName?: string;
+  lastName?: string;
   title: string;
   department?: string;
   company: string;
+  industry?: string;
+  clientType?: string;
   email: string;
+  alternateEmail?: string;
+  companyEmail?: string;
   phone: string;
+  mobileNumber?: string;
+  companyPhone?: string;
   alternateNumber?: string;
+  website?: string;
   linkedInUrl?: string;
+  companyLinkedIn?: string;
   location?: string;
-  roleType: 'Hiring Manager' | 'HR Manager' | 'Talent Acquisition' | 'Procurement Manager' | PocType;
+  country?: string;
+  state?: string;
+  city?: string;
+  address?: string;
+  roleType:
+    | 'Hiring Manager'
+    | 'HR Manager'
+    | 'Talent Acquisition'
+    | 'Recruiter'
+    | 'Technical Manager'
+    | 'Procurement'
+    | 'Procurement Manager'
+    | 'Finance'
+    | 'Other'
+    | PocType;
+  contactRole?:
+    | 'Primary POC'
+    | 'Secondary POC'
+    | 'Decision Maker'
+    | 'Interview Coordinator'
+    | 'Billing Contact';
+  preferredCommunication?: 'Email' | 'Phone' | 'SMS';
   pocType?: PocType;
   pocPriority?: 'Primary' | 'Secondary';
   reportingManager?: string;
+  assignedSalesManager?: string;
+  assignedSalesTeamLead?: string;
+  assignedSalesExecutive?: string;
   assignedRecruitmentManager?: string;
   assignedTeamLead?: string;
   assignedRecruiter?: string;
   nextFollowUpDate?: string;
   decisionMaker?: boolean;
   primaryContact?: boolean;
-  status?: 'Active' | 'Inactive';
+  status?: 'Active' | 'Onboarding' | 'Prospect' | 'On Hold' | 'Inactive' | 'Archived' | 'Blacklisted';
+  archived?: boolean;
+  archivedAt?: string;
+  createdBy?: string;
+  createdAt?: string;
   lastContacted: string;
   owner: string;
   notes?: string;

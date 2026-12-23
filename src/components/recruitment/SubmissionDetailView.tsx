@@ -55,6 +55,9 @@ export function SubmissionDetailView({submission, onBack}: SubmissionDetailViewP
     notify,
     currentUser,
   } = useAts();
+  const isRecruiter =
+    currentUser?.id === 'recruiter' ||
+    currentUser?.role?.trim().toLowerCase() === 'recruiter';
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -594,10 +597,12 @@ export function SubmissionDetailView({submission, onBack}: SubmissionDetailViewP
                   <span className="text-slate-500">Pay Rate: </span>
                   <strong className="text-slate-900 font-mono">{submission.payRate}</strong>
                 </div>
-                <div>
-                  <span className="text-slate-500">Bill Rate: </span>
-                  <strong className="text-indigo-600 font-mono">{submission.billRate}</strong>
-                </div>
+                {!isRecruiter && (
+                  <div>
+                    <span className="text-slate-500">Bill Rate: </span>
+                    <strong className="text-indigo-600 font-mono">{submission.billRate}</strong>
+                  </div>
+                )}
                 <div>
                   <span className="text-slate-500">Engagement: </span>
                   <span className="text-slate-800">{req?.employmentType || 'W2 (Hourly)'}</span>

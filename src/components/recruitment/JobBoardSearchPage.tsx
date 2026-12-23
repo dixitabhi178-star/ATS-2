@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
   Bookmark,
   CheckCircle2,
@@ -36,6 +36,12 @@ import {
   getAvailableCredits,
   makeCreditIdempotencyKey,
 } from '../../utils/diceCredits';
+import {INITIAL_JOB_MANAGEMENT_STATE} from '../../data/jobManagementDefaults';
+import {
+  buildJdCatalog,
+  buildSearchCriteriaFromJd,
+  parseFreeTextJdToCriteria,
+} from '../../utils/jdSearchCriteria';
 
 const DEFAULT_SKILLS = [
   'Business Analysis',
@@ -284,6 +290,8 @@ export function JobBoardSearchPage({
 }) {
   const {
     candidates,
+    requirements,
+    jobAssignments,
     boardCredits,
     openCandidateModal,
     toggleShortlist,
@@ -293,10 +301,27 @@ export function JobBoardSearchPage({
     notify,
     currentUser,
     setActiveSection,
+    activeSearchJobId,
+    setActiveSearchJobId,
     getCurrentRecruiterCreditAccount,
     diceCreditSettings,
     consumeDiceCredits,
   } = useAts();
+
+  const jdCatalog = useMemo(
+    () => buildJdCatalog(requirements, jobAssignments, INITIAL_JOB_MANAGEMENT_STATE.jobs),
+    [requirements, jobAssignments]
+  );
+
+  const selectedJd = useMemo(() => {
+    if (!activeSearchJobId) return null;
+    const target = activeSearchJobId.toLowerCase();
+    return (
+      jdCatalog.find(
+        (j) => j.id.toLowerCase() === target || j.code.toLowerCase() === target
+      ) || null
+    );
+  }, [jdCatalog, activeSearchJobId]);
 
   const diceAccount = getCurrentRecruiterCreditAccount();
 
@@ -330,6 +355,40 @@ export function JobBoardSearchPage({
   const [hasPhone, setHasPhone] = useState(false);
   const [excludeThirdParty, setExcludeThirdParty] = useState(!isInternal);
   const [criteriaApplied, setCriteriaApplied] = useState(isInternal);
+  const [jdPanelOpen, setJdPanelOpen] = useState(false);
+  const [jdTextInput, setJdTextInput] = useState('');
+  const [syncedJdLabel, setSyncedJdLabel] = useState<string | null>(null);
+  const lastAppliedJobRef = useRef<string | null>(null);
+
+  const applyCriteria = (
+    c: ReturnType<typeof buildSearchCriteriaFromJd>,
+    label: string,
+    applyImmediately: boolean
+  ) => {
+    setQuery(c.query);
+    setJobTitle(c.jobTitle);
+    setSkills(c.skills);
+    setLocationFilter(c.location);
+    setRadius(c.radius);
+    setMinYears(c.minYears);
+    setLastActive(c.lastActive);
+    setEmploymentType(c.employmentType);
+    setSyncedJdLabel(label);
+    if (applyImmediately) {
+      setCriteriaApplied(true);
+    }
+    setPage(1);
+  };
+
+  useEffect(() => {
+    if (!activeSearchJobId || !selectedJd) return;
+    const key = `${selectedJd.id}:${selectedJd.code}:${selectedJd.description.length}`;
+    if (lastAppliedJobRef.current === key) return;
+    lastAppliedJobRef.current = key;
+    const parsed = buildSearchCriteriaFromJd(selectedJd);
+    applyCriteria(parsed, `${selectedJd.code} — ${selectedJd.title}`, true);
+    setJdTextInput(selectedJd.description);
+  }, [activeSearchJobId, selectedJd]);
 
   const [tab, setTab] = useState<'all' | 'updated' | 'online' | 'shortlisted' | 'viewed'>('all');
   const [resultFilter, setResultFilter] = useState('');
@@ -495,10 +554,46 @@ export function JobBoardSearchPage({
     setCriteriaApplied(false);
     setResultFilter('');
     setTab('all');
+    setSyncedJdLabel(null);
     setPage(1);
   };
 
+  const handleSelectJd = (jobCodeOrId: string) => {
+    if (!jobCodeOrId) {
+      setActiveSearchJobId(null);
+      setSyncedJdLabel(null);
+      lastAppliedJobRef.current = null;
+      return;
+    }
+    const found = jdCatalog.find(
+      (j) => j.id === jobCodeOrId || j.code === jobCodeOrId
+    );
+    if (!found) return;
+    setActiveSearchJobId(found.code);
+    lastAppliedJobRef.current = `${found.id}:${found.code}:${found.description.length}`;
+    const parsed = buildSearchCriteriaFromJd(found);
+    applyCriteria(parsed, `${found.code} — ${found.title}`, true);
+    setJdTextInput(found.description);
+    notify(`Search criteria auto-updated from ${found.code} (${found.title})`, 'success');
+  };
+
+  const handleJdTextChange = (text: string) => {
+    setJdTextInput(text);
+    if (!text.trim()) {
+      setSyncedJdLabel(null);
+      return;
+    }
+    const parsed = parseFreeTextJdToCriteria(text);
+    applyCriteria(parsed, 'Custom JD Text', true);
+  };
+
   const handleResetToJob = () => {
+    if (selectedJd) {
+      const parsed = buildSearchCriteriaFromJd(selectedJd);
+      applyCriteria(parsed, `${selectedJd.code} — ${selectedJd.title}`, true);
+      setJdTextInput(selectedJd.description);
+      return;
+    }
     setQuery(DEFAULT_DICE_QUERY);
     setJobTitle('Business/Data Analyst Opportunity');
     setSkills(DEFAULT_SKILLS);
@@ -517,6 +612,7 @@ export function JobBoardSearchPage({
     setCriteriaApplied(false);
     setResultFilter('');
     setTab('all');
+    setSyncedJdLabel(null);
     setPage(1);
   };
 
@@ -665,6 +761,73 @@ export function JobBoardSearchPage({
 
         {filtersOpen && (
           <div className="space-y-4 pt-1">
+            {/* Auto-Sync from JD Bar */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <div className="flex items-center gap-2 shrink-0">
+                  <FileText className={`w-3.5 h-3.5 ${isInternal ? 'text-teal-600' : 'text-blue-600'}`} />
+                  <label
+                    htmlFor={`jd-select-${mode}`}
+                    className="text-[11px] font-bold text-slate-700 whitespace-nowrap"
+                  >
+                    Auto-update from JD
+                  </label>
+                </div>
+                <select
+                  id={`jd-select-${mode}`}
+                  value={selectedJd?.code || ''}
+                  onChange={(e) => handleSelectJd(e.target.value)}
+                  className={`flex-1 min-w-0 px-3 py-1.5 text-xs font-medium border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-none ${accentFocus}`}
+                >
+                  <option value="">Select a Job / Requirement to auto-fill criteria...</option>
+                  {jdCatalog.map((jd) => (
+                    <option key={`${jd.sourceLabel}-${jd.id}-${jd.code}`} value={jd.code}>
+                      {jd.code} · {jd.title} ({jd.client})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setJdPanelOpen((prev) => !prev)}
+                  className="inline-flex items-center justify-center gap-1 px-3 py-1.5 text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 rounded-lg hover:bg-slate-100 whitespace-nowrap shrink-0"
+                >
+                  <FileUp className="w-3.5 h-3.5" />
+                  {jdPanelOpen ? 'Hide JD Text' : 'Paste JD Text'}
+                </button>
+              </div>
+              {syncedJdLabel && (
+                <p className="text-[11px] text-emerald-700 font-medium">
+                  Synced with {syncedJdLabel} — Keywords, Job title, Location, Radius, Minimum years, Last active, and Employment type updated automatically.
+                </p>
+              )}
+              {jdPanelOpen && (
+                <div className="space-y-1.5 pt-1">
+                  <textarea
+                    rows={4}
+                    value={jdTextInput}
+                    onChange={(e) => handleJdTextChange(e.target.value)}
+                    placeholder="Paste a Job Description here — Keywords (Boolean), Job title, Location, Radius, Minimum years, Last active, and Employment type will update automatically as you type or paste..."
+                    className={`w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-white text-slate-800 focus:outline-none ${accentFocus}`}
+                  />
+                  <div className="flex items-center justify-between text-[11px] text-slate-500">
+                    <span>Changes to the JD text update all search fields immediately.</span>
+                    {jdTextInput && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setJdTextInput('');
+                          setSyncedJdLabel(null);
+                        }}
+                        className="text-slate-600 hover:text-slate-900 font-semibold"
+                      >
+                        Clear JD text
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Row 1: Keywords & Job title */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
               <div className="lg:col-span-5">

@@ -11,11 +11,12 @@ import {
 import {exportPdfPrint, SalesRoleHeroBanner} from './SalesShared';
 import {SalesOverviewPage} from './SalesOverviewPage';
 import {
-  ClientManagementPage,
   ContactManagementPage,
   JobRequirementsSalesPage,
   LeadManagementPage,
 } from './SalesCrmEntities';
+import {ClientManagementSuite} from '../clients/cm/ClientManagementSuite';
+import {ClientMgmtTabId} from '../clients/cm/cmTheme';
 import {
   AllPlacementsSalesPage,
   AllSubmissionsSalesPage,
@@ -89,7 +90,13 @@ export function SalesWorkspace({section}: {section: SalesSectionId}) {
   // Reports selector state
   const [selectedReport, setSelectedReport] = useState<SalesReportType>('Daily Sales Report');
 
-  const showHero = currentUser?.department === 'Sales';
+  const isClientMgmtSection =
+    section === 'client-management' || section.startsWith('cm-');
+
+  const showHero =
+    currentUser?.department === 'Sales' &&
+    !isClientMgmtSection &&
+    section !== 'contact-management';
 
   const renderSection = () => {
     if (section === 'sales-overview') {
@@ -98,8 +105,18 @@ export function SalesWorkspace({section}: {section: SalesSectionId}) {
     if (section === 'lead-management') {
       return <LeadManagementPage />;
     }
-    if (section === 'client-management') {
-      return <ClientManagementPage />;
+    if (isClientMgmtSection) {
+      const tabId = (
+        section === 'client-management'
+          ? 'all-clients'
+          : section.replace('cm-', '')
+      ) as ClientMgmtTabId;
+      return (
+        <ClientManagementSuite
+          initialTab={tabId}
+          onNavigateTab={(t) => setActiveSection(`cm-${t}` as SalesSectionId)}
+        />
+      );
     }
     if (section === 'contact-management') {
       return <ContactManagementPage />;
